@@ -1,0 +1,60 @@
+{
+  "name": "Test",
+  "start": "greeting",
+  "plan": {
+    "mileage_limit": 100000
+  },
+  "goodbye": "Thank you for your time. Goodbye!",
+  "side": {
+    "identify": "I'm {agent}, a virtual assistant calling from {company}.",
+    "ai": "Yes, I'm an automated assistant. I can connect you with a person whenever you like.",
+    "price": "A specialist will go over pricing with you.",
+    "repeat": "Sorry, I didn't catch that.",
+    "resume": "Thank you.",
+    "bad_time": "Sorry if this is a bad time. Would you like me to call back later, or take your number off our list?",
+    "dnc": "I understand. I'll remove your number from our list. Have a good day.",
+    "callback": "No problem, we'll call you back at a better time.",
+    "human": "Of course. I'm connecting you with a member of our team now.",
+    "no_vehicle": "Thanks for your time anyway. Have a great day!",
+    "lost": "I seem to have lost you. We'll try again another time. Goodbye!"
+  },
+  "nodes": {
+    "greeting": {
+      "type": "ask",
+      "text": "Hello mother fucker",
+      "x": -178,
+      "y": 76,
+      "routes": [
+        {
+          "when": "dont_know",
+          "to": "statement",
+          "say": "I am doing good"
+        },
+        {
+          "when": "any",
+          "to": "bye"
+        }
+      ]
+    },
+    "bye": {
+      "type": "end",
+      "text": "Thanks, have a great day!",
+      "outcome": "ended",
+      "x": 285,
+      "y": 309,
+      "routes": []
+    },
+    "statement": {
+      "type": "say",
+      "text": "fuck you",
+      "x": 240,
+      "y": 62,
+      "routes": [
+        {
+          "when": "any",
+          "to": "bye"
+        }
+      ]
+    }
+  }
+}

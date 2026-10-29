@@ -1,0 +1,73 @@
+# ================= Voice Agent configuration =================
+# Edit this file, then run:  python main.py
+
+# ---- your trained model (the folder saved by the Colab notebook) ----
+model:
+  emotion_model_dir: models/customer_state_model   # contains config.json, model.safetensors, preprocessor_config.json
+  device: auto                                     # auto | cpu | cuda
+  keep_in_memory: true    # keep the models in RAM so Windows can't swap them to disk (big win on HDD PCs)
+  mood: background        # background (slow PC: reply first, mood for the next turn) | sync (fast PC/GPU) | off
+  mood_wait_ms: 600       # sync only: a reply waits at most this long for the mood after the words are known (lower = faster)
+
+# ---- speech-to-text ----
+asr:
+  model: base.en          # tiny.en (fastest) | base.en | small.en (more accurate) | medium.en
+  language: en
+  compute_type: auto      # auto | int8 (CPU) | float16 (GPU)
+  cpu_threads: 0          # 0 = one per physical core (fastest on small CPUs)
+
+# ---- text sentiment (optional: adds accuracy, adds ~0.2 s per turn) ----
+sentiment:
+  enabled: false
+  model: cardiffnlp/twitter-roberta-base-sentiment-latest
+
+# ---- agent voice ----
+tts:
+  engine: edge            # edge (natural voice, needs internet) | pyttsx3 (offline) | gtts (needs internet)
+  voice: en-US-BrianNeural  # edge voices: en-US-GuyNeural, en-US-JennyNeural, en-US-AriaNeural, en-GB-RyanNeural ...
+  rate: "+0%"             # edge speed, e.g. "+10%" faster, "-10%" slower
+  recorded_lines_dir: recordings   # optional: put <line_key>.wav here to play your own recording instead of TTS
+  cache_dir: cache/tts
+
+# ---- microphone and turn-taking ----
+audio:
+  input_device: null      # null = system default; run `python main.py --list-devices` to see numbers
+  output_device: null
+  sample_rate: 16000
+  end_of_speech_ms: 600   # silence that means "the customer finished talking"
+  min_speech_ms: 250      # ignore sounds shorter than this (clicks, coughs)
+  max_turn_seconds: 12    # cut very long turns
+  no_answer_seconds: 8    # silence this long after the agent speaks counts as "no answer"
+  vad_sensitivity: 2      # 0 (least sensitive) .. 3 (most); used if webrtcvad is installed
+  energy_factor: 3.0      # speech must be this many times louder than room noise
+  barge_in: false         # true = customer can interrupt the agent (use HEADPHONES, or the agent hears itself)
+
+# ---- the call ----
+call:
+  script: scripts/warranty_flow.json
+  company_name: USA Autocare      # said at the start of every call
+  agent_name: Michael
+  vehicle: 2006 Toyota Camry      # vehicle on file for the person being called (or pass --vehicle)
+
+# ---- live phone calls from VICIdial / Asterisk (see telephony/VICIDIAL_SETUP.md) ----
+telephony:
+  enabled: true           # start the AudioSocket phone line with: python main.py --mode web
+  host: 0.0.0.0           # listen on the network so the VICIdial server can connect
+  port: 9092              # AudioSocket port used in the dialplan: AudioSocket(${UUID},192.168.18.14:9092)
+  # hand qualified callers (or callers who ask for a person) to VICIdial live agents
+  transfer:
+    enabled: true
+    did: "8601"           # VICIdial DID routed to the closer in-group your live agents take calls from
+    ingroup: AI_CLOSER    # informational: the in-group that DID routes to (shown on the dashboard)
+    caller_id_name: AI-QUALIFIED   # shown on the live agent's screen so they know the AI pre-qualified the call
+    outcomes:             # call outcomes that go to a live agent; anything else hangs up
+      - transferred to specialist
+      - asked for a person
+
+
+# ---- output ----
+logs:
+  dir: logs                 # each call gets a folder with the transcript and recordings
+  save_audio: true
+  leads_file: data/qualified_leads.csv
+  dnc_file: data/do_not_call.csv

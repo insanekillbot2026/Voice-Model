@@ -1,0 +1,15 @@
+Put the trained model folder from the Colab notebook here, so you have:
+
+models/
+└── customer_state_model/
+    ├── config.json
+    ├── model.safetensors        (or pytorch_model.bin)
+    └── preprocessor_config.json
+
+How to download it from Colab (run in a new cell after training):
+
+    !zip -r customer_state_model.zip customer_state_model
+    from google.colab import files; files.download("customer_state_model.zip")
+
+Then unzip it into this folder. If you saved it to Google Drive, download the folder from Drive instead.
+Using a different folder? Change model.emotion_model_dir in config.yaml.

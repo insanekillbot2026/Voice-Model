@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Call Flow Builder</title>
+<link rel="stylesheet" href="/app.css">
+<style>
+  body { overflow: hidden; }
+  .wrap { display: grid; grid-template-columns: minmax(0, 1fr) 380px; height: calc(100vh - 59px); }
+  @media (max-width: 900px) { .wrap { grid-template-columns: 1fr; grid-template-rows: 55vh auto; height: auto; } body { overflow: auto; } }
+  .tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--bg2); }
+  .tools select, .tools button { padding: 6px 12px; font-size: 13px; }
+  .tools .sep { width: 1px; height: 24px; background: var(--line); margin: 0 4px; }
+  .tools .msg-line { margin-left: auto; font-size: 12px; color: var(--muted); }
+  .tools .msg-line.bad { color: var(--bad); } .tools .msg-line.good { color: var(--good); }
+  .stage-col { display: flex; flex-direction: column; min-height: 0; }
+  #canvas { position: relative; flex: 1; overflow: hidden; cursor: grab; min-height: 300px;
+    background-image: radial-gradient(circle, rgba(139,144,167,.18) 1px, transparent 1px); background-size: 22px 22px; }
+  #canvas.panning { cursor: grabbing; }
+  #layer { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  #edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+  #edges path { fill: none; stroke-width: 2; }
+  #edges path.hit { stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
+  #edges path.sel { stroke-width: 3.5; }
+  #edges .lbl { font: 600 11px Inter, system-ui, sans-serif; pointer-events: none; }
+  .node { position: absolute; width: 250px; background: linear-gradient(180deg, var(--panel2), var(--panel)); border: 1px solid var(--line);
+    border-radius: 12px; box-shadow: 0 10px 30px -12px rgba(0,0,0,.6); user-select: none; cursor: move; }
+  .node.sel { border-color: var(--accent); box-shadow: var(--glow); }
+  .node.bad { border-color: var(--bad); }
+  .node .hd { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); font-weight: 600; font-size: 13px; }
+  .node .hd .t { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; padding: 1px 7px; border-radius: 99px; color: #fff; background: var(--c); }
+  .node .hd .start { margin-left: auto; font-size: 10px; color: var(--good); font-weight: 600; }
+  .node .tx { padding: 8px 10px; font-size: 12px; color: var(--muted); max-height: 60px; overflow: hidden; line-height: 1.4; }
+  .node .tx b { color: var(--ink); font-weight: 500; }
+  .node .rt { position: relative; display: flex; align-items: center; gap: 6px; padding: 4px 10px; font-size: 12px; border-top: 1px dashed var(--line); }
+  .node .rt .w { font-weight: 600; color: var(--c); }
+  .node .rt .to { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .port { position: absolute; right: -7px; top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%;
+    background: var(--c, var(--accent)); border: 2px solid var(--bg); cursor: crosshair; }
+  .port.new { --c: var(--muted); }
+  .node .rt.add { color: var(--muted); font-style: italic; }
+  .node .in { position: absolute; left: -7px; top: 15px; width: 12px; height: 12px; border-radius: 50%; background: var(--line); border: 2px solid var(--bg); }
+  .node.drop-target { border-color: var(--good); }
+  #ghost { stroke: var(--muted); stroke-dasharray: 6 5; }
+  .side-col { border-left: 1px solid var(--line); background: var(--bg2); overflow-y: auto; padding: 16px; }
+  .side-col h3 { font-size: 13px; margin: 18px 0 8px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+  .side-col h3:first-child { margin-top: 0; }
+  .f { display: block; margin-bottom: 10px; font-size: 12px; color: var(--muted); }
+  .f input, .f select, .f textarea { display: block; width: 100%; margin-top: 4px; color: var(--ink); }
+  textarea { font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--bg); padding: 8px 10px; border-radius: 10px; outline: none; resize: vertical; min-height: 54px; }
+  textarea:focus { border-color: var(--accent); }
+  .side-col input, .side-col select { background: var(--bg); padding: 7px 10px; font-size: 13px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .route { border: 1px solid var(--line); border-left: 3px solid var(--c); border-radius: 10px; padding: 10px; margin-bottom: 10px; background: var(--panel); }
+  .route.sel { border-color: var(--accent); border-left-color: var(--c); }
+  .route .bar2 { display: flex; gap: 6px; margin-bottom: 8px; }
+  .route .bar2 select { flex: 1; }
+  .route .bar2 button, .mini { padding: 4px 9px; font-size: 12px; }
+  .hint { font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .hint code { background: var(--bg); padding: 1px 5px; border-radius: 5px; color: var(--ink); }
+  .errs { font-size: 12px; color: var(--bad); margin: 0 0 12px; padding-left: 18px; }
+  .zoom { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 4px; z-index: 2; }
+  .zoom button { padding: 4px 10px; }
+  .rec { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: -4px 0 12px; font-size: 12px; }
+  .rec button { padding: 3px 9px; font-size: 12px; }
+  .rec .st { color: var(--muted); }
+  .rec .st.on { color: var(--good); font-weight: 600; }
+  .rec .rec-btn.live { color: #fff; background: var(--bad); border-color: var(--bad); animation: pulse 1s infinite; }
+  .rec .warn { flex-basis: 100%; color: var(--warn); }
+  @keyframes pulse { 50% { opacity: .65; } }
+  .node .mic { margin-left: 4px; font-size: 11px; }
+  .voicebox { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--panel); margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Voice Agent</h1>
+  <nav><a href="/">Dashboard</a><a href="/talk">Talk to agent</a><a href="/flow" class="on">Call flow</a></nav>
+  <div class="status" id="status">Call flow builder</div>
+</header>
+<div class="wrap">
+  <div class="stage-col">
+    <div class="tools">
+      <select id="flowSel" title="Flow file"></select>
+      <button id="newBtn">New</button>
+      <button id="dupBtn">Duplicate</button>
+      <span class="sep"></span>
+      <select id="addType"><option value="ask">+ Ask</option><option value="say">+ Say</option><option value="choice">+ Choice</option><option value="branch">+ Branch</option><option value="end">+ End</option><option value="trigger">+ Trigger (jump from anywhere)</option></select>
+      <button id="addBtn">Add node</button>
+      <span class="sep"></span>
+      <button id="saveBtn" class="primary">Save</button>
+      <button id="useBtn">Use for calls</button>
+      <a href="/talk" target="_blank"><button>Test ↗</button></a>
+      <span class="msg-line" id="msg"></span>
+    </div>
+    <div id="canvas">
+      <div id="layer"><svg id="edges" width="1" height="1"></svg></div>
+      <div class="zoom"><button id="zOut">−</button><button id="zFit">Fit</button><button id="zIn">+</button></div>
+    </div>
+  </div>
+  <aside class="side-col" id="side"></aside>
+</div>
+<script>
+const TYPE_COLOR = { ask: "var(--accent)", say: "var(--accent2)", branch: "var(--warn)", end: "var(--good)", trigger: "#ff5fa2" };
+const COND_COLOR = { yes: "#3ddc97", no: "#ff6b81", else: "#8b90a7", any: "#9aa3c7", dont_know: "#ffb547", number: "#4fc3ff",
+  zip: "#4fc3ff", less: "#b18cff", more: "#ff9ff3", negative: "#ff6b81", positive: "#3ddc97", mood: "#ffb547", answer: "#00d4b8", match: "#7c5cff", data: "#ffd166" };
+const COND_HELP = {
+  yes: "Customer agrees (yes, yeah, correct, sure…)", no: "Customer says no", dont_know: "Not sure / don't know",
+  number: "Says a number; \"85k\" → 85,000. Saved as a number", zip: "Says 5+ digits (ZIP code)",
+  less: "Says less / under / below", more: "Says more / over / above",
+  negative: "Sounds unhappy (words or voice mood)", positive: "Doesn't sound unhappy",
+  mood: "Voice mood from the trained model",
+  answer: "Customer says one of these answers (whole words, any capitals). One answer per line", match: "Words match a pattern (regular expression, e.g. lease|leased)",
+  data: "Compare a value saved earlier in the call", any: "Always (anything the customer says)",
+  else: "Nothing above matched after the node's retries are used up" };
+const OUTCOMES = ["transferred to specialist", "asked for a person", "no vehicle", "call back later", "not interested", "ended"];
+const MOODS = ["neutral", "satisfied", "frustrated", "anxious", "confused"];
+let meta = { conditions: Object.keys(COND_HELP), types: ["ask", "say", "branch", "end", "trigger"], transfer_outcomes: [] };
+let flow = null, name = "", sel = null, selRoute = null, dirty = false;
+let recs = new Set(), voiceInfo = null, recorder = null;
+let view = { x: 40, y: 40, k: 0.8 };
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const say = (t, cls = "") => { const m = $("#msg"); m.textContent = t; m.className = "msg-line " + cls; };
+const touch = () => { dirty = true; say("Unsaved changes"); };
+
+// ---------- loading ----------
+async function loadList(pick) {
+  meta = await fetch("/api/flows").then(r => r.json());
+  const s = $("#flowSel");
+  s.innerHTML = meta.flows.map(f => `<option value="${f.name}" ${f.graph ? "" : "disabled"}>${esc(f.name)}${f.graph ? "" : " (fixed script)"}${f.active ? "  ● live" : ""}</option>`).join("");
+  const graphs = meta.flows.filter(f => f.graph);
+  pick = pick || (graphs.find(f => f.active) || graphs[0] || {}).name;
+  if (pick) { s.value = pick; await open(pick); } else { newFlow(); }
+}
+async function open(n) {
+  flow = await fetch(`/api/flows/${n}`).then(r => r.json());
+  recs = new Set(await fetch(`/api/flows/${n}/rec`).then(r => r.json()).catch(() => []));
+  name = n; sel = null; selRoute = null; dirty = false;
+  flow.nodes = flow.nodes || {}; flow.side = flow.side || {}; flow.plan = flow.plan || {};
+  render(); fit(); say(meta.flows.find(f => f.name === n)?.active ? "This flow is live for new calls" : "", "good");
+}
+function newFlow(base) {
+  const n = prompt("Name for the new flow (letters, numbers, - and _):", base ? name + "_copy" : "my_flow");
+  if (!n) return;
+  if (!/^[\w-]{1,60}$/.test(n)) return alert("Use only letters, numbers, - and _");
+  flow = base ? JSON.parse(JSON.stringify(flow)) : {
+    name: n, start: "greeting", plan: { mileage_limit: 100000 }, goodbye: "Thank you for your time. Goodbye!",
+    side: baseSide(), nodes: {
+      greeting: { type: "ask", text: "Hi, this is {agent} from {company}. How are you today?", x: 40, y: 120, routes: [{ when: "any", to: "bye" }] },
+      bye: { type: "end", text: "Thanks, have a great day!", outcome: "ended", x: 400, y: 120, routes: [] } } };
+  name = n; sel = null; dirty = true;
+  const s = $("#flowSel"); s.insertAdjacentHTML("beforeend", `<option value="${n}">${esc(n)} (unsaved)</option>`); s.value = n;
+  render(); fit(); say("New flow: add nodes, then Save");
+}
+function baseSide() {
+  return { identify: "I'm {agent}, a virtual assistant calling from {company}.", ai: "Yes, I'm an automated assistant. I can connect you with a person whenever you like.",
+    price: "A specialist will go over pricing with you.", repeat: "Sorry, I didn't catch that.", resume: "Thank you.",
+    bad_time: "Sorry if this is a bad time. Would you like me to call back later, or take your number off our list?",
+    dnc: "I understand. I'll remove your number from our list. Have a good day.", callback: "No problem, we'll call you back at a better time.",
+    human: "Of course. I'm connecting you with a member of our team now.", no_vehicle: "Thanks for your time anyway. Have a great day!",
+    lost: "I seem to have lost you. We'll try again another time. Goodbye!" };
+}
+
+// ---------- canvas ----------
+const layer = $("#layer"), svg = $("#edges"), canvas = $("#canvas");
+function applyView() { layer.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`; }
+function render() {
+  layer.querySelectorAll(".node").forEach(e => e.remove());
+  const bad = new Set(problems().map(p => p.node));
+  for (const [id, n] of Object.entries(flow.nodes)) {
+    const el = document.createElement("div");
+    el.className = "node" + (sel === id ? " sel" : "") + (bad.has(id) ? " bad" : "");
+    el.dataset.id = id; el.style.left = n.x + "px"; el.style.top = n.y + "px"; el.style.setProperty("--c", TYPE_COLOR[n.type || "ask"]);
+    const text = n.type === "branch" ? "<i>silent: picks a route from saved data</i>"
+      : n.type === "trigger" ? "<i>⚡ listens at every step: if the customer says an answer below, the call jumps there</i>" : esc(n.text || "…");
+    el.innerHTML = `<div class="in"></div><div class="hd"><span class="t">${n.type || "ask"}</span>${esc(id)}${[...recs].some(k => k === id || k.startsWith(id + "_")) ? '<span class="mic" title="has your recordings">🎙</span>' : ""}${flow.start === id ? '<span class="start">▶ START</span>' : ""}</div>
+      <div class="tx">${text}${n.type === "end" ? `<br><b>→ ${esc(n.outcome || "ended")}</b>` : ""}${n.save_as ? `<br><b>saves: ${esc(n.save_as)}</b>` : ""}</div>` +
+      (n.routes || []).map((r, i) => `<div class="rt" data-i="${i}" style="--c:${COND_COLOR[r.when] || "#888"}"><span class="w">${esc(label(r))}</span><span class="to">→ ${esc(r.to || "?")}</span><span class="port" data-i="${i}"></span></div>`).join("") +
+      (n.type === "end" ? "" : `<div class="rt add" data-i="new">drag to link<span class="port new" data-i="new"></span></div>`);
+    layer.appendChild(el);
+  }
+  drawEdges(); side(); applyView();
+}
+function label(r) {
+  if (r.when === "answer") { const a = [].concat(r.answers || []); return a.length ? `"${a.slice(0, 2).join('" / "')}"${a.length > 2 ? ` +${a.length - 2}` : ""}` : "answer: ?"; }
+  if (r.when === "match") return `"${r.match || ""}"`;
+  if (r.when === "mood") return `mood: ${r.value || "?"}`;
+  if (r.when === "data") return `${r.key || "?"} ${r.op || "="} ${r.value || ""}`;
+  return r.when || "any";
+}
+function portPos(id, i) {
+  const el = layer.querySelector(`.node[data-id="${CSS.escape(id)}"]`), n = flow.nodes[id];
+  const row = el && el.querySelector(`.rt[data-i="${i}"]`);
+  if (!row) return null;
+  return { x: n.x + el.offsetWidth, y: n.y + row.offsetTop + row.offsetHeight / 2 };
+}
+function curve(a, b) {
+  const dx = Math.max(60, Math.abs(b.x - a.x) / 2);
+  return `M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`;
+}
+function drawEdges(ghost) {
+  let h = `<defs>${Object.entries(COND_COLOR).map(([k, c]) => `<marker id="ar-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="${c}"/></marker>`).join("")}</defs>`;
+  for (const [id, n] of Object.entries(flow.nodes)) (n.routes || []).forEach((r, i) => {
+    const t = flow.nodes[r.to]; const a = portPos(id, i);
+    if (!t || !a) return;
+    const b = { x: t.x - 2, y: t.y + 21 }, d = curve(a, b), c = COND_COLOR[r.when] || "#888";
+    const on = sel === id && selRoute === i;
+    h += `<path d="${d}" stroke="${c}" class="${on ? "sel" : ""}" opacity="${sel && sel !== id && sel !== r.to ? .35 : .9}" marker-end="url(#ar-${r.when in COND_COLOR ? r.when : "any"})"/>`;
+    h += `<path d="${d}" class="hit" data-n="${esc(id)}" data-i="${i}"/>`;
+    if (r.say && (Array.isArray(r.say) ? r.say.length : r.say)) {
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      h += `<text class="lbl" x="${mx}" y="${my - 6}" fill="${c}" text-anchor="middle">💬</text>`;
+    }
+  });
+  if (ghost) h += `<path id="ghost" d="${curve(ghost.a, ghost.b)}"/>`;
+  svg.innerHTML = h;
+}
+svg.addEventListener("click", e => {
+  const p = e.target.closest(".hit"); if (!p) return;
+  sel = p.dataset.n; selRoute = +p.dataset.i; render();
+  document.querySelector(`.route[data-i="${selRoute}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+});
+const toWorld = e => { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left - view.x) / view.k, y: (e.clientY - r.top - view.y) / view.k }; };
+
+canvas.addEventListener("pointerdown", e => {
+  const port = e.target.closest(".port"), node = e.target.closest(".node");
+  if (port) {                                   // drag a link from a route (or "new") to another node
+    e.stopPropagation(); const id = node.dataset.id, i = port.dataset.i;
+    const a = portPos(id, i);
+    let over = null;
+    const mv = ev => {
+      drawEdges({ a, b: toWorld(ev) });
+      const t = document.elementFromPoint(ev.clientX, ev.clientY)?.closest(".node");
+      layer.querySelectorAll(".drop-target").forEach(x => x.classList.remove("drop-target"));
+      over = t && t.dataset.id; if (t) t.classList.add("drop-target");
+    };
+    const up = () => {
+      removeEventListener("pointermove", mv); removeEventListener("pointerup", up);
+      if (over && flow.nodes[over].type === "trigger") say("Triggers start by themselves: link FROM a trigger, not into it", "bad");
+      else if (over) {
+        const routes = flow.nodes[id].routes = flow.nodes[id].routes || [];
+        if (i === "new") { routes.push(newRoute(flow.nodes[id], over)); selRoute = routes.length - 1; }
+        else { routes[+i].to = over; selRoute = +i; }
+        sel = id; touch();
+      }
+      render();
+    };
+    addEventListener("pointermove", mv); addEventListener("pointerup", up);
+    return;
+  }
+  if (node) {                                   // move a node
+    const id = node.dataset.id, n = flow.nodes[id], st = toWorld(e), ox = n.x, oy = n.y; let moved = false;
+    const rt = e.target.closest(".rt:not(.add)");
+    const mv = ev => {
+      const p = toWorld(ev); const nx = Math.round(ox + p.x - st.x), ny = Math.round(oy + p.y - st.y);
+      if (Math.abs(nx - ox) + Math.abs(ny - oy) > 3) moved = true;
+      n.x = nx; n.y = ny; node.style.left = nx + "px"; node.style.top = ny + "px"; drawEdges();
+    };
+    const up = () => {
+      removeEventListener("pointermove", mv); removeEventListener("pointerup", up);
+      if (moved) touch();
+      if (!moved || sel !== id) { sel = id; selRoute = rt ? +rt.dataset.i : null; render(); }
+    };
+    addEventListener("pointermove", mv); addEventListener("pointerup", up);
+    return;
+  }
+  const sx = e.clientX - view.x, sy = e.clientY - view.y; let moved = false;  // pan
+  canvas.classList.add("panning");
+  const mv = ev => { view.x = ev.clientX - sx; view.y = ev.clientY - sy; moved = true; applyView(); };
+  const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); canvas.classList.remove("panning");
+    if (!moved && sel) { sel = null; selRoute = null; render(); } };
+  addEventListener("pointermove", mv); addEventListener("pointerup", up);
+});
+canvas.addEventListener("wheel", e => {
+  e.preventDefault(); const r = canvas.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  const k = Math.min(2, Math.max(.25, view.k * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
+  view.x = mx - (mx - view.x) * k / view.k; view.y = my - (my - view.y) * k / view.k; view.k = k; applyView();
+}, { passive: false });
+function zoom(f) { const r = canvas.getBoundingClientRect(), mx = r.width / 2, my = r.height / 2, k = Math.min(2, Math.max(.25, view.k * f));
+  view.x = mx - (mx - view.x) * k / view.k; view.y = my - (my - view.y) * k / view.k; view.k = k; applyView(); }
+function fit() {
+  const ns = Object.values(flow.nodes); if (!ns.length) return;
+  const x0 = Math.min(...ns.map(n => n.x)), y0 = Math.min(...ns.map(n => n.y)), x1 = Math.max(...ns.map(n => n.x)) + 260, y1 = Math.max(...ns.map(n => n.y)) + 220;
+  const r = canvas.getBoundingClientRect(); const k = Math.min(1.1, Math.max(.25, Math.min((r.width - 40) / (x1 - x0), (r.height - 40) / (y1 - y0))));
+  view = { k, x: 20 - x0 * k + Math.max(0, (r.width - 40 - (x1 - x0) * k) / 2), y: 20 - y0 * k }; applyView();
+}
+$("#zIn").onclick = () => zoom(1.2); $("#zOut").onclick = () => zoom(1 / 1.2); $("#zFit").onclick = fit;
+
+// ---------- checks (same rules as the server) ----------
+function problems() {
+  const out = [], ns = flow.nodes;
+  if (!ns[flow.start]) out.push({ msg: "Pick a start node" });
+  for (const [id, n] of Object.entries(ns)) {
+    if (!["branch", "trigger"].includes(n.type) && !(n.text || "").trim()) out.push({ node: id, msg: `${id}: nothing to say` });
+    if (n.type === "trigger" && (n.routes || []).some(r => r.when === "answer" && ![].concat(r.answers || []).length)) out.push({ node: id, msg: `${id}: list the answers that trigger the jump` });
+    (n.routes || []).forEach(r => { if (ns[r.to]?.type === "trigger") out.push({ node: id, msg: `${id}: links can't go into a trigger (triggers start by themselves)` }); });
+    if ((n.type || "ask") !== "end" && !(n.routes || []).length) out.push({ node: id, msg: `${id}: no route out` });
+    (n.routes || []).forEach(r => { if (!ns[r.to]) out.push({ node: id, msg: `${id}: a route has no target` }); });
+  }
+  const seen = new Set(), stack = [flow.start, ...Object.keys(ns).filter(k => ns[k].type === "trigger")];
+  while (stack.length) { const id = stack.pop(); if (!ns[id] || seen.has(id)) continue; seen.add(id); (ns[id].routes || []).forEach(r => stack.push(r.to)); }
+  for (const id of Object.keys(ns)) if (!seen.has(id) && ns[flow.start]) out.push({ node: id, warn: true, msg: `${id}: can't be reached from the start` });
+  return out;
+}
+
+// ---------- side panel ----------
+function field(lbl, html, hint = "") { return `<label class="f">${lbl}${html}${hint ? `<span class="hint">${hint}</span>` : ""}</label>`; }
+function inp(path, v, attrs = "") { return `<input data-p="${path}" value="${esc(v ?? "")}" ${attrs}>`; }
+function ta(path, v, rows = 3) { return `<textarea data-p="${path}" rows="${rows}">${esc(v ?? "")}</textarea>`; }
+function selectHtml(path, v, opts) { return `<select data-p="${path}">${opts.map(o => { const [val, txt] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${val === v ? "selected" : ""}>${esc(txt)}</option>`; }).join("")}</select>`; }
+const PH = `<p class="hint">Placeholders: <code>{agent}</code> <code>{company}</code> <code>{vehicle}</code> <code>{limit}</code>, plan values like <code>{years}</code>, anything saved earlier like <code>{mileage}</code>, and in a route's line <code>{answer}</code> (what the customer just said).</p>`;
+
+function side() {
+  const el = $("#side"), probs = problems();
+  const errs = probs.length ? `<ul class="errs">${probs.map(p => `<li style="${p.warn ? "color:var(--warn)" : ""}">${esc(p.msg)}</li>`).join("")}</ul>` : "";
+  if (!sel || !flow.nodes[sel]) {
+    el.innerHTML = `<h3>Agent voice</h3>${voiceBox()}
+      <h3>Flow</h3>${errs}${field("Flow name", inp("name", flow.name))}
+      ${field("Start node", selectHtml("start", flow.start, Object.keys(flow.nodes)))}
+      ${field("Goodbye (said if the call ends without an end node)", ta("goodbye", flow.goodbye, 2))}${recUi("goodbye", flow.goodbye)}
+      <h3>Plan values</h3><p class="hint">Use them in any line as <code>{name}</code>. <code>mileage_limit</code> becomes <code>{limit}</code>.</p>
+      ${Object.entries(flow.plan).map(([k, v]) => field(k, `<div style="display:flex;gap:6px">${inp("plan." + k, v)}<button class="mini danger" data-del-plan="${esc(k)}">✕</button></div>`)).join("")}
+      <button class="mini" id="addPlan">+ Plan value</button>
+      <h3>Answers used on every node</h3><p class="hint">Said when the customer asks who's calling, opts out, asks for a person, goes silent…</p>
+      ${Object.entries(flow.side).map(([k, v]) => field(k, ta("side." + k, v, 2)) + recUi(k, v)).join("")}
+      <h3>How it works</h3><p class="hint"><b>Ask</b> says its text and waits. <b>Say</b> speaks and moves on. <b>Branch</b> is silent and routes on saved data. <b>End</b> finishes the call; outcomes ${meta.transfer_outcomes.map(o => `<code>${esc(o)}</code>`).join(", ")} go to a live agent.<br>
+      Drag from a ● on a node's route to another node to link them. Routes are checked top to bottom; the first match wins. Click a node or a line to edit it. Drag empty space to pan; scroll to zoom.</p>${PH}`;
+    $("#addPlan").onclick = () => { const k = prompt("Plan value name (e.g. years):"); if (k && /^\w+$/.test(k)) { flow.plan[k] = ""; touch(); side(); } };
+    el.querySelectorAll("[data-del-plan]").forEach(b => b.onclick = () => { delete flow.plan[b.dataset.delPlan]; touch(); side(); });
+    bind(el); bindVoice(); return;
+  }
+  const n = flow.nodes[sel], typ = n.type || "ask", ids = Object.keys(flow.nodes);
+  const condOpts = meta.conditions.map(c => [c, c]);
+  el.innerHTML = `<h3>Node</h3>${errs}
+    <div class="row2">${field("ID", `<input id="rename" value="${esc(sel)}">`)}${field("Type", selectHtml("n.type", typ, meta.types))}</div>
+    ${typ === "trigger" ? `<p class="hint">⚡ A trigger isn't a step in the call. On <b>every</b> step, if the customer says one of the answers below, the agent says the route's line (optional) and jumps to the linked node. If the current question has its own answer route for the same words, that one wins. Opt-outs and "let me talk to a person" are always handled first.</p>` : ""}
+    ${typ === "branch" || typ === "trigger" ? "" : field(typ === "ask" ? "Question the agent asks" : "What the agent says", ta("n.text", n.text, 4)) + recUi(sel, n.text)}
+    ${typ === "ask" ? field("Simpler wording (used when the customer sounds confused or must repeat)", ta("n.simple", n.simple, 2)) + (n.simple ? recUi(sel + "_simple", n.simple) : "")
+      + field("Short re-ask (after answering a side question)", ta("n.reask", n.reask, 2)) + (n.reask ? recUi(sel + "_reask", n.reask) : "")
+      + `<div class="row2">${field("Save answer as", inp("n.save_as", n.save_as, 'placeholder="e.g. mileage"'))}${field("Retries before \"else\"", inp("n.max_tries", n.max_tries ?? 2, 'type="number" min="0" max="5"'))}</div>` : ""}
+    ${typ === "end" ? field("Outcome", `<input data-p="n.outcome" list="outs" value="${esc(n.outcome || "")}"><datalist id="outs">${[...new Set([...meta.transfer_outcomes, ...OUTCOMES])].map(o => `<option value="${esc(o)}">`).join("")}</datalist>`,
+      meta.transfer_outcomes.includes(n.outcome) ? "✔ This outcome transfers the caller to a VICIdial live agent." : "Hangs up after speaking.") : ""}
+    <div style="display:flex;gap:6px;margin:4px 0 6px">${flow.start === sel ? '<span class="pill" style="--c:var(--good)">start node</span>' : '<button class="mini" id="mkStart">Make start</button>'}
+      <button class="mini" id="dupNode">Duplicate</button><button class="mini danger" id="delNode">Delete node</button></div>
+    ${typ === "end" ? "" : `<h3>Routes <span class="muted" style="text-transform:none;font-weight:400">first match wins</span></h3>
+    ${(n.routes || []).map((r, i) => `<div class="route ${selRoute === i ? "sel" : ""}" data-i="${i}" style="--c:${COND_COLOR[r.when] || "#888"}">
+      <div class="bar2">${selectHtml(`r.${i}.when`, r.when || "any", typ === "branch" ? condOpts.filter(([c]) => ["data", "any", "else", "mood"].includes(c))
+        : typ === "trigger" ? condOpts.filter(([c]) => ["answer", "match"].includes(c)) : condOpts)}
+        <button data-mv="${i}:-1" title="Up">↑</button><button data-mv="${i}:1" title="Down">↓</button><button class="danger" data-rm="${i}">✕</button></div>
+      <div class="hint" style="margin:-4px 0 8px">${esc(COND_HELP[r.when] || "")}</div>
+      ${r.when === "answer" ? field("Answers that take this route (one per line)", `<textarea data-p="r.${i}.answers" data-list="1" rows="3" placeholder="leased&#10;it's a lease&#10;leasing">${esc([].concat(r.answers || []).join("\n"))}</textarea>`) : ""}
+      ${r.when === "match" ? field("Words / pattern", inp(`r.${i}.match`, r.match, 'placeholder="lease|leased|leasing"')) : ""}
+      ${r.when === "mood" ? field("Mood", selectHtml(`r.${i}.value`, r.value || "neutral", MOODS)) : ""}
+      ${r.when === "data" ? `<div class="row2" style="grid-template-columns:1fr 70px 1fr">${field("Saved value", inp(`r.${i}.key`, r.key, 'placeholder="mileage"'))}${field("Test", selectHtml(`r.${i}.op`, r.op || "=", ["=", "!=", ">", "<", "contains", "set"]))}${field("Value", inp(`r.${i}.value`, r.value, 'placeholder="{limit}"'))}</div>` : ""}
+      ${field("Go to", selectHtml(`r.${i}.to`, r.to, [["", "— pick a node —"], ...ids.filter(x => flow.nodes[x].type !== "trigger").map(x => [x, x])]))}
+      ${field("Say first (optional, one line per variation: picked at random)", `<textarea data-p="r.${i}.say" data-lines="1" rows="2">${esc(Array.isArray(r.say) ? r.say.join("\n") : r.say || "")}</textarea>`)}
+      ${[].concat(r.say || []).map((line, j) => line.includes("{answer}") ? "" : recUi(`${sel}_r${i}_${j}`, line, [].concat(r.say).length > 1 ? `#${j + 1}` : "")).join("")}
+      ${n.save_as ? field(`Value saved to "${esc(n.save_as)}" (blank = what the customer said)`, inp(`r.${i}.save`, r.save)) : ""}
+    </div>`).join("")}
+    <button class="mini" id="addRoute">+ Route</button>`}
+    ${PH}`;
+  bind(el);
+  $("#rename").onchange = e => rename(sel, e.target.value.trim());
+  $("#delNode").onclick = () => { if (!confirm(`Delete node "${sel}" and the links into it?`)) return;
+    delete flow.nodes[sel]; for (const m of Object.values(flow.nodes)) m.routes = (m.routes || []).filter(r => r.to !== sel);
+    if (flow.start === sel) flow.start = Object.keys(flow.nodes)[0] || ""; sel = null; touch(); render(); };
+  $("#dupNode").onclick = () => { const id = uniq(sel + "_copy"); flow.nodes[id] = { ...JSON.parse(JSON.stringify(n)), x: n.x + 40, y: n.y + 60 }; sel = id; touch(); render(); };
+  const ms = $("#mkStart"); if (ms) ms.onclick = () => { flow.start = sel; touch(); render(); };
+  const ar = $("#addRoute"); if (ar) ar.onclick = () => { (n.routes = n.routes || []).push(newRoute(n, "")); selRoute = n.routes.length - 1; touch(); render(); };
+  el.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { n.routes.splice(+b.dataset.rm, 1); selRoute = null; touch(); render(); });
+  el.querySelectorAll("[data-mv]").forEach(b => b.onclick = () => { const [i, d] = b.dataset.mv.split(":").map(Number), j = i + d;
+    if (j < 0 || j >= n.routes.length) return; [n.routes[i], n.routes[j]] = [n.routes[j], n.routes[i]]; selRoute = j; touch(); render(); });
+}
+function bind(el) {
+  el.querySelectorAll("[data-p]").forEach(inpEl => {
+    const live = inpEl.tagName !== "SELECT";
+    inpEl.addEventListener(live ? "input" : "change", () => {
+      set(inpEl.dataset.p, inpEl, inpEl.value); touch();
+      // typing only updates the cards and links, never rebuilds the box you're typing in
+      if (!live) render(); else refreshNode();
+    });
+    // these change other parts of the panel: refresh it once you leave the box
+    if (/^n\.(save_as|outcome)$/.test(inpEl.dataset.p)) inpEl.addEventListener("change", () => render());
+  });
+}
+function set(path, inpEl, v) {
+  const [kind, a, b] = path.split(".");
+  if (kind === "name" || kind === "start" || kind === "goodbye") return flow[kind] = v;
+  if (kind === "plan") return flow.plan[a] = /^\d+$/.test(v) ? +v : v;
+  if (kind === "side") return flow.side[a] = v;
+  const n = flow.nodes[sel];
+  if (kind === "n") { if (a === "max_tries") n[a] = Math.max(0, +v || 0); else if (v === "" && a !== "text") delete n[a]; else n[a] = v;
+    if (a === "type" && v === "end") n.routes = []; return; }
+  if (kind === "r") { const r = n.routes[+a];
+    if (inpEl.dataset.list) { r.answers = v.split("\n").map(x => x.trim()).filter(Boolean); return; }
+    if (inpEl.dataset.lines) { const ls = v.split("\n").map(x => x.trim()).filter(Boolean); if (!ls.length) delete r.say; else r.say = ls.length === 1 ? ls[0] : ls; return; }
+    if (v === "" && b !== "to") delete r[b]; else r[b] = v; }
+}
+function refreshNode() {          // update the card text without rebuilding the side panel (keeps typing focus)
+  const keep = document.activeElement, pos = keep && keep.selectionStart;
+  layer.querySelectorAll(".node").forEach(e => e.remove());
+  const s = side; side = () => {}; render(); side = s;
+  if (keep && document.body.contains(keep)) { keep.focus(); try { keep.setSelectionRange(pos, pos); } catch (e) {} }
+}
+function newRoute(n, to) {
+  if (n.type === "trigger") return { when: "answer", answers: [], to };
+  return { when: (n.routes || []).length ? "else" : "any", to };
+}
+function uniq(base) { base = base.replace(/[^\w-]/g, "_") || "node"; let id = base, i = 2; while (flow.nodes[id]) id = `${base}_${i++}`; return id; }
+function rename(old, nw) {
+  nw = nw.replace(/[^\w-]/g, "_");
+  if (!nw || nw === old) return render();
+  if (flow.nodes[nw]) { alert("That ID is already used"); return render(); }
+  if ([...recs].some(k => k === old || k.startsWith(old + "_")) && !confirm("This node's recordings are saved under its old ID and won't play after renaming. Rename anyway?")) return render();
+  flow.nodes[nw] = flow.nodes[old]; delete flow.nodes[old];
+  for (const m of Object.values(flow.nodes)) (m.routes || []).forEach(r => { if (r.to === old) r.to = nw; });
+  if (flow.start === old) flow.start = nw; sel = nw; touch(); render();
+}
+
+// ---------- toolbar ----------
+$("#addBtn").onclick = () => {
+  const t = $("#addType").value, r = canvas.getBoundingClientRect();
+  const id = uniq({ ask: "question", choice: "choice", say: "statement", branch: "check", end: "finish", trigger: "trigger" }[t]);
+  flow.nodes[id] = { type: t === "choice" ? "ask" : t, text: "", x: Math.round((r.width / 2 - view.x) / view.k - 125), y: Math.round((r.height / 2 - view.y) / view.k - 60), routes: [] };
+  if (t === "end") flow.nodes[id].outcome = "ended";
+  if (t === "trigger") { flow.nodes[id].routes = [{ when: "answer", answers: [], to: "" }]; selRoute = 0; }
+  if (t === "choice") {    // a question whose answers each lead somewhere: fill in answers, drag each ● to a node
+    flow.nodes[id].routes = [{ when: "answer", answers: [], to: "" }, { when: "answer", answers: [], to: "" }, { when: "else", to: "" }];
+    selRoute = 0;
+  }
+  if (!flow.start && t !== "trigger") flow.start = id;
+  sel = id; touch(); render(); document.querySelector('[data-p="n.text"]')?.focus();
+};
+$("#newBtn").onclick = () => { if (!dirty || confirm("Discard unsaved changes?")) newFlow(); };
+$("#dupBtn").onclick = () => flow && newFlow(true);
+$("#flowSel").onchange = e => { if (dirty && !confirm("Discard unsaved changes?")) { e.target.value = name; return; } open(e.target.value); };
+async function save() {
+  const r = await fetch(`/api/flows/${name}`, { method: "POST", body: JSON.stringify(flow) }).then(r => r.json());
+  if (r.error) { say(r.error, "bad"); return false; }
+  dirty = false;
+  if (r.errors.length) say(`Saved, but fix ${r.errors.length} problem(s) before using it`, "bad"); else say("Saved", "good");
+  await loadList(name); return !r.errors.length;
+}
+$("#saveBtn").onclick = save;
+$("#useBtn").onclick = async () => {
+  if (!(await save())) return;
+  const r = await fetch(`/api/flows/${name}/activate`, { method: "POST" }).then(r => r.json());
+  if (r.active) { await loadList(name); say("Live: new calls (phone and Talk page) use this flow", "good"); }
+  else say(r.errors.join("; "), "bad");
+};
+addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); save(); }
+  if (e.key === "Delete" && sel && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) $("#delNode")?.click();
+});
+addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+// ---------- the agent's voice ----------
+function voiceBox() {
+  if (!voiceInfo) return `<div class="voicebox hint">Loading voices…</div>`;
+  const v = voiceInfo, rate = parseInt(v.rate) || 0;
+  const groups = {};
+  v.voices.forEach(x => (groups[x.locale] = groups[x.locale] || []).push(x));
+  return `<div class="voicebox">
+    ${field("Text-to-speech voice", `<select id="vSel">${Object.entries(groups).map(([loc, vs]) => `<optgroup label="${esc(loc)}">${vs.map(x =>
+      `<option value="${esc(x.name)}" ${x.name === v.voice ? "selected" : ""}>${esc(x.name.replace(/^\w\w-\w\w-/, "").replace(/Neural$/, ""))} · ${esc(x.gender)}</option>`).join("")}</optgroup>`).join("")}</select>`)}
+    ${field(`Speed <b id="vRateTxt">${rate >= 0 ? "+" : ""}${rate}%</b>`, `<input id="vRate" type="range" min="-40" max="40" step="5" value="${rate}">`)}
+    ${field("Preview sentence", `<input id="vText" value="Hi, this is a test of my voice. How are you doing today?">`)}
+    <div style="display:flex;gap:6px"><button class="mini" id="vPlay">▶ Preview</button><button class="mini primary" id="vUse">Use this voice</button></div>
+    <p class="hint" style="margin:8px 0 0">${v.engine !== "edge" ? `⚠ config.yaml uses the <code>${esc(v.engine)}</code> engine; these voices need <code>tts.engine: edge</code>. ` : ""}Lines you record below (🎙) play your recording instead of this voice.</p></div>`;
+}
+function bindVoice() {
+  if (!voiceInfo) return;
+  const rate = () => { const r = +$("#vRate").value; return (r >= 0 ? "+" : "") + r + "%"; };
+  $("#vRate").oninput = () => $("#vRateTxt").textContent = rate();
+  $("#vPlay").onclick = () => play(`/api/voice/preview?voice=${encodeURIComponent($("#vSel").value)}&rate=${encodeURIComponent(rate())}&text=${encodeURIComponent($("#vText").value)}`, $("#vPlay"));
+  $("#vUse").onclick = async () => {
+    const r = await fetch("/api/voice", { method: "POST", body: JSON.stringify({ voice: $("#vSel").value, rate: rate() }) }).then(r => r.json());
+    if (r.error) return say(r.error, "bad");
+    voiceInfo.voice = r.voice; voiceInfo.rate = r.rate; say(`Agent voice: ${r.voice} (${r.rate}). Saved to config.yaml`, "good");
+  };
+}
+fetch("/api/voices").then(r => r.json()).then(v => { voiceInfo = v; if (flow && !sel) side(); }).catch(() => {});
+
+let audioEl = null, playingBtn = null;
+function stopPlay() {
+  if (audioEl) audioEl.pause();
+  if (playingBtn) playingBtn.textContent = playingBtn.dataset.label;
+  audioEl = playingBtn = null;
+}
+function play(url, btn) {                    // click again to stop
+  const again = playingBtn === btn;
+  stopPlay();
+  if (again) return;
+  btn.dataset.label = btn.dataset.label || btn.textContent; btn.textContent = "… loading";
+  audioEl = new Audio(url); playingBtn = btn;
+  audioEl.onplaying = () => { if (playingBtn === btn) btn.textContent = "■ Stop"; };
+  audioEl.onended = () => { if (playingBtn === btn) stopPlay(); };
+  audioEl.play().catch(() => { if (playingBtn === btn) stopPlay(); say("Could not play audio (the AI voice needs internet)", "bad"); });
+}
+function fillPreview(text) {
+  const vals = { agent: "Michael", company: "our company", vehicle: "your vehicle", limit: Number(flow.plan.mileage_limit || 100000).toLocaleString(), ...flow.plan };
+  return String(text || "").replace(/\{(\w+)\}/g, (m, k) => vals[k] ?? "");
+}
+function recUi(key, text, tag = "") {
+  if (!(text || "").trim()) return "";
+  const has = recs.has(key);
+  const ph = /\{(?!company\}|agent\})\w+\}/.test(text) ? `<span class="warn">This line has {placeholders}: a recording always says the same words, so record it only if that's fine.</span>` : "";
+  return `<div class="rec" data-key="${esc(key)}" data-text="${esc(text)}">
+    <span class="st ${has ? "on" : ""}">${tag ? tag + " " : ""}${has ? "🎙 your recording" : "🔊 AI voice"}</span>
+    <button class="rec-btn" data-act="rec">● Record</button><button data-act="up">⬆ Upload</button>
+    <button data-act="play">▶ Play</button>${has ? `<button class="danger" data-act="del" title="Use the AI voice again">✕</button>` : ""}${ph}</div>`;
+}
+$("#side").addEventListener("click", async e => {
+  const b = e.target.closest(".rec button"); if (!b) return;
+  e.preventDefault();
+  const box = b.closest(".rec"), key = box.dataset.key, act = b.dataset.act;
+  if (act === "play") {
+    if (recs.has(key)) return play(`/api/flows/${name}/rec/${key}.wav?t=${Date.now()}`, b);
+    const v = voiceInfo || {}; return play(`/api/voice/preview?voice=${encodeURIComponent(v.voice || "")}&rate=${encodeURIComponent(v.rate || "+0%")}&text=${encodeURIComponent(fillPreview(box.dataset.text))}`, b);
+  }
+  if (act === "del") {
+    if (!confirm("Delete your recording? The AI voice will say this line again.")) return;
+    await fetch(`/api/flows/${name}/rec/${key}/delete`, { method: "POST" });
+    recs.delete(key); return render();
+  }
+  if (act === "up") {
+    const f = document.createElement("input"); f.type = "file"; f.accept = "audio/*";
+    f.onchange = async () => { if (f.files[0]) await storeRec(key, await f.files[0].arrayBuffer()); };
+    return f.click();
+  }
+  if (act === "rec") {
+    if (recorder) { recorder.stop(); return; }
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+    catch (err) { return say("Microphone blocked: allow it in the browser (needs http://localhost or https)", "bad"); }
+    const chunks = [], t0 = Date.now();
+    recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = ev => chunks.push(ev.data);
+    const tick = setInterval(() => b.textContent = `■ Stop ${((Date.now() - t0) / 1000).toFixed(0)}s`, 250);
+    b.classList.add("live"); b.textContent = "■ Stop";
+    recorder.onstop = async () => {
+      clearInterval(tick); stream.getTracks().forEach(t => t.stop()); recorder = null;
+      await storeRec(key, await new Blob(chunks).arrayBuffer());
+    };
+    recorder.start();
+  }
+});
+async function storeRec(key, buf) {
+  try {
+    say("Saving recording…");
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const decoded = await ctx.decodeAudioData(buf); ctx.close();
+    const wav = toWav(trimSilence(await resample(decoded, 24000)), 24000);
+    const r = await fetch(`/api/flows/${name}/rec/${key}`, { method: "POST", body: wav }).then(r => r.json());
+    if (r.error) throw new Error(r.error);
+    recs.add(key); render(); say(`Recorded "${key}": calls on this flow play it instead of the AI voice`, "good");
+  } catch (err) { say("Could not use that audio: " + err.message, "bad"); render(); }
+}
+async function resample(buf, sr) {           // mono, 24 kHz like the AI voice
+  const off = new OfflineAudioContext(1, Math.ceil(buf.duration * sr), sr);
+  const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
+  return (await off.startRendering()).getChannelData(0);
+}
+function trimSilence(x) {                    // cut the click of the record button and dead air at both ends
+  const thr = 0.02; let a = 0, b = x.length - 1;
+  while (a < b && Math.abs(x[a]) < thr) a++;
+  while (b > a && Math.abs(x[b]) < thr) b--;
+  const pad = 2400;                          // keep 0.1 s around the speech
+  return x.subarray(Math.max(0, a - pad), Math.min(x.length, b + pad));
+}
+function toWav(x, sr) {
+  const v = new DataView(new ArrayBuffer(44 + x.length * 2)), w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); v.setUint32(4, 36 + x.length * 2, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, x.length * 2, true);
+  let peak = 0; for (const s of x) peak = Math.max(peak, Math.abs(s));
+  const g = peak > 0 && peak < 0.5 ? 0.9 / peak : 1;   // bring quiet recordings up to a normal level
+  x.forEach((s, i) => v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s * g)) * 32767, true));
+  return v.buffer;
+}
+loadList();
+</script>
+</body>
+</html>

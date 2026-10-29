@@ -1,0 +1,15 @@
+# Python 3.10 - 3.12 recommended
+# GPU (optional): install torch first from https://pytorch.org/get-started/locally/ , then this file.
+torch>=2.1
+transformers>=4.40
+numpy
+scipy
+pandas
+pyyaml
+librosa>=0.10
+soundfile>=0.12
+sounddevice>=0.4.6
+faster-whisper>=1.0      # fast speech-to-text
+edge-tts>=6.1            # natural agent voice (needs internet)
+pyttsx3>=2.90            # offline agent voice (fallback)
+webrtcvad-wheels>=2.0.11 # better detection of when the customer starts / stops talking (optional)

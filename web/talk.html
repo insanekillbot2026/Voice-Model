@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Talk to Agent</title>
+<link rel="stylesheet" href="/app.css">
+<style>
+  :root { --cyan: #38e1ff; --blue: #2f7bff; --violet: #9d6bff; --glass: rgba(20, 28, 44, .62); --glass-line: rgba(120, 170, 255, .18); }
+  body { overflow-x: hidden;
+    background: radial-gradient(900px 600px at 50% 45%, rgba(47, 123, 255, .22), transparent 65%),
+                radial-gradient(700px 500px at 100% 0%, rgba(56, 225, 255, .10), transparent 60%),
+                radial-gradient(700px 500px at 0% 100%, rgba(157, 107, 255, .12), transparent 60%), #070b14; }
+  header { background: rgba(7, 11, 20, .7); }
+
+  .stage { display: grid; grid-template-columns: 300px minmax(0, 1fr) 340px; gap: 20px; padding: 18px 22px 22px;
+    height: calc(100vh - 59px); min-height: 600px; }
+  .glass { background: var(--glass); border: 1px solid var(--glass-line); border-radius: 18px; backdrop-filter: blur(16px);
+    box-shadow: 0 20px 60px -20px rgba(0, 0, 0, .7), inset 0 1px 0 rgba(255, 255, 255, .04); }
+  .ttl { font-size: 12px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: #cfe3ff;
+    display: flex; align-items: center; justify-content: space-between; margin: 0 0 14px; }
+
+  /* ---- top line inside the stage ---- */
+  .topline { grid-column: 1 / -1; display: flex; align-items: center; gap: 22px; padding: 4px 6px 0; }
+  .brand { font-size: 26px; font-weight: 700; letter-spacing: .06em; margin: 0; color: #e8f1ff; white-space: nowrap; }
+  .brand b { background: linear-gradient(90deg, var(--cyan), var(--blue)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .brand span { font-weight: 400; color: #b9c8e6; }
+  .live { font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: #9fb3d6; white-space: nowrap; }
+  .live b { color: var(--cyan); font-weight: 600; }
+  #wave { flex: 1; height: 44px; min-width: 120px; }
+  .stage > .controls-col, .stage > .center, .stage > .stream-col { min-height: 0; }
+  .stage { grid-template-rows: auto minmax(0, 1fr); }
+
+  /* ---- left: controls ---- */
+  .controls-col { overflow-y: auto; padding: 18px; align-self: start; max-height: 100%; }
+  .opt { display: flex; align-items: center; gap: 10px; padding: 11px 12px; margin-bottom: 9px; border-radius: 12px;
+    background: rgba(255, 255, 255, .035); border: 1px solid rgba(255, 255, 255, .05); }
+  .opt .lbl { flex: 1; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: #cfdcf3; line-height: 1.5; }
+  .opt .lbl small { display: block; font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--muted); }
+  .opt .lbl small i { font-style: normal; color: var(--cyan); }
+  .opt.col { flex-direction: column; align-items: stretch; }
+  .switch { position: relative; width: 40px; height: 22px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+  .switch span { position: absolute; inset: 0; border-radius: 99px; background: #2a3550; transition: .2s; cursor: pointer; }
+  .switch span::after { content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: #c9d6ee; transition: .2s; }
+  .switch input:checked + span { background: linear-gradient(90deg, var(--blue), var(--cyan)); box-shadow: 0 0 12px rgba(56, 225, 255, .5); }
+  .switch input:checked + span::after { transform: translateX(18px); background: #fff; }
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 4px; padding: 0; margin: 12px 0 4px; border: 0; border-radius: 4px;
+    background: linear-gradient(90deg, var(--blue) var(--p, 50%), #2a3550 var(--p, 50%)); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 0 10px var(--cyan); cursor: pointer; }
+  input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 0; box-shadow: 0 0 10px var(--cyan); }
+  .controls-col input:not([type]), .controls-col select { width: 100%; background: rgba(0, 0, 0, .25); border-color: rgba(255, 255, 255, .08); font-size: 13px; padding: 8px 10px; margin-top: 8px; }
+  .sub-ttl { margin-top: 20px; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }
+  dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
+  .bar .name { width: 84px; }
+
+  /* ---- center: orb ---- */
+  .center { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  #orb { width: min(100%, 62vh, 520px); aspect-ratio: 1; }
+  .prompt { margin: 6px 0 0; font-size: clamp(20px, 2.6vw, 30px); font-weight: 400; letter-spacing: .16em; text-transform: uppercase;
+    color: #dbe8ff; text-shadow: 0 0 24px rgba(56, 225, 255, .45); text-align: center; min-height: 1.4em; }
+  .prompt.dim { color: #7f92b5; text-shadow: none; }
+  .mic-row { display: flex; align-items: center; gap: 18px; margin-top: 18px; }
+  .mic { width: 78px; height: 78px; border-radius: 50%; border: 1px solid rgba(56, 225, 255, .55); padding: 0; display: grid; place-items: center;
+    background: radial-gradient(circle at 50% 40%, rgba(56, 225, 255, .35), rgba(15, 40, 70, .9) 70%); color: #e9fbff;
+    box-shadow: 0 0 0 8px rgba(56, 225, 255, .07), 0 0 40px rgba(56, 225, 255, .45); transition: transform .15s, box-shadow .3s; }
+  .mic:hover:not(:disabled) { transform: scale(1.05); border-color: var(--cyan); }
+  .mic svg { width: 32px; height: 32px; }
+  .mic.muted { background: radial-gradient(circle at 50% 40%, rgba(255, 107, 129, .35), rgba(60, 15, 30, .9) 70%); border-color: rgba(255, 107, 129, .6);
+    box-shadow: 0 0 0 8px rgba(255, 107, 129, .07), 0 0 40px rgba(255, 107, 129, .35); }
+  .mic.on { animation: ring 2.2s infinite; }
+  @keyframes ring { 50% { box-shadow: 0 0 0 16px rgba(56, 225, 255, .04), 0 0 60px rgba(56, 225, 255, .6); } }
+  .round { width: 48px; height: 48px; border-radius: 50%; padding: 0; display: grid; place-items: center; font-size: 18px;
+    background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .12); }
+  .round:disabled { opacity: .35; }
+  .round.end { color: #fff; background: rgba(255, 70, 100, .25); border-color: rgba(255, 107, 129, .6); }
+  .mic-cap { margin-top: 10px; font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: #9fb3d6; }
+  .typed { display: none; gap: 8px; margin-top: 14px; width: min(100%, 520px); }
+  .typed.show { display: flex; }
+  .typed input { flex: 1; min-width: 0; background: rgba(0, 0, 0, .3); }
+  .typed select { background: rgba(0, 0, 0, .3); }
+
+  /* ---- right: conversation stream ---- */
+  .stream-col { display: flex; flex-direction: column; padding: 16px 12px 12px 16px; }
+  #chat { flex: 1; overflow-y: auto; padding-right: 6px; }
+  .m { display: flex; gap: 10px; margin-bottom: 10px; animation: rise .25s ease-out; }
+  .m .av { width: 30px; height: 30px; border-radius: 50%; flex: none; display: grid; place-items: center; margin-top: 4px;
+    background: #2a3550; color: #b9c8e6; font-size: 14px; }
+  .m.agent .av { background: linear-gradient(135deg, var(--cyan), var(--blue)); color: #fff; }
+  .m .bub { flex: 1; min-width: 0; padding: 9px 12px; border-radius: 12px; font-size: 13.5px; line-height: 1.45;
+    background: rgba(255, 255, 255, .045); border: 1px solid rgba(255, 255, 255, .07); overflow-wrap: anywhere; }
+  .m.agent .bub { background: linear-gradient(135deg, rgba(47, 123, 255, .85), rgba(40, 95, 220, .85)); border-color: rgba(120, 180, 255, .4);
+    box-shadow: 0 8px 24px -10px rgba(47, 123, 255, .7); }
+  .m.agent.old .bub { background: rgba(47, 123, 255, .16); box-shadow: none; }
+  .m .meta { font-size: 11px; color: #9fb3d6; margin-bottom: 3px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .m.agent .meta { color: #d6e6ff; }
+  .m .meta b { font-weight: 600; letter-spacing: .06em; }
+  .m.note .bub { background: transparent; border-style: dashed; color: var(--muted); font-size: 12.5px; }
+  .empty-s { color: var(--muted); font-size: 13px; padding: 30px 10px; text-align: center; line-height: 1.6; }
+
+  @media (max-width: 1100px) {
+    .stage { grid-template-columns: 1fr; grid-template-rows: none; height: auto; min-height: 0; padding: 14px 16px; }
+    .center { order: 1; } .stream-col { order: 2; height: 60vh; } .controls-col { order: 3; max-height: none; }
+    .topline { flex-wrap: wrap; gap: 8px 16px; } .brand { font-size: 20px; }
+    #orb { width: min(100%, 420px); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Voice Agent</h1>
+  <nav><a href="/">Dashboard</a><a href="/talk" class="on">Talk to agent</a><a href="/flow">Call flow</a></nav>
+  <div class="status" id="status">…</div>
+</header>
+<main class="stage" style="max-width:none">
+  <div class="topline">
+    <h2 class="brand"><b id="brandName">VOICE</b> <span>AGENT</span></h2>
+    <div class="live">Status: <b id="liveStatus">Idle</b></div>
+    <canvas id="wave"></canvas>
+  </div>
+
+  <aside class="glass controls-col">
+    <div class="ttl">Control &amp; Preferences</div>
+    <label class="opt"><span class="lbl">Voice profile<small id="genderTxt">(<i>Male</i> / Female)</small></span>
+      <span class="switch"><input type="checkbox" id="gender"><span></span></span></label>
+    <label class="opt"><span class="lbl">Accent<small id="accentTxt">(British / <i>American</i>)</small></span>
+      <span class="switch"><input type="checkbox" id="accent" checked><span></span></span></label>
+    <div class="opt col"><span class="lbl">Speaking speed<small id="speedTxt">normal</small></span>
+      <input type="range" id="speed" min="-40" max="40" step="5" value="0"></div>
+    <label class="opt"><span class="lbl">Conversation mode<small id="modeTxt">(<i>Voice</i> / Typing)</small></span>
+      <span class="switch"><input type="checkbox" id="typing"><span></span></span></label>
+    <div class="opt col"><span class="lbl">Vehicle on file</span><input id="vehicle" placeholder="e.g. 2015 Honda Civic"></div>
+    <div class="ttl sub-ttl">Customer mood</div>
+    <div id="scores"><div class="muted" style="font-size:13px">No turn yet.</div></div>
+    <div class="ttl sub-ttl">Call</div>
+    <dl id="info"><dt>Stage</dt><dd>–</dd></dl>
+  </aside>
+
+  <section class="center">
+    <canvas id="orb"></canvas>
+    <p class="prompt dim" id="stateText">Press the mic to start</p>
+    <div class="mic-row">
+      <span style="width:48px"></span>
+      <button class="mic" id="mic" title="Start call"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg></button>
+      <button class="round end" id="hang" title="Hang up" disabled><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.996.996 0 0 1 0-1.41C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28a11.27 11.27 0 0 0-2.67-1.85.996.996 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/></svg></button>
+    </div>
+    <div class="mic-cap" id="micCap">Press to start call</div>
+    <form class="typed" id="typed">
+      <select id="mood" title="Mood to test with when typing">
+        <option>neutral</option><option>satisfied</option><option>frustrated</option><option>anxious</option><option>confused</option>
+      </select>
+      <input id="text" placeholder="Type what the customer says…" disabled>
+      <button id="send" class="primary" disabled>Send</button>
+    </form>
+  </section>
+
+  <aside class="glass stream-col">
+    <div class="ttl">Conversation stream <span class="muted" id="callTag" style="letter-spacing:0;text-transform:none;font-weight:400"></span></div>
+    <div id="chat"><div class="empty-s">Press the <b>mic</b>. The agent speaks first, then just talk: it listens,
+      notices when you stop, and replies.<br>Use headphones if you can.</div></div>
+  </aside>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const MOODS = ["neutral","satisfied","frustrated","anxious","confused"];
+const moodVar = m => `var(--${MOODS.includes(m) ? m : "neutral"})`;
+
+// turn-taking, mirroring config.yaml defaults
+const SR = 16000, END_SILENCE_MS = 600, MIN_SPEECH_MS = 200, MAX_TURN_S = 12, NO_ANSWER_S = 8, PREROLL_MS = 300;
+
+let callId = null, models = "loading", ctx = null, stream = null, node = null, muted = false;
+let mode = "idle";            // idle | agent | listening | speaking | thinking
+let noise = 0.005, peak = 0, chunks = [], preroll = [], speechMs = 0, silenceMs = 0, listenStart = 0;
+let micLevel = 0, agentLevel = 0, agentAnalyser = null, playCtx = null;
+
+const STATUS = { idle: "Idle", agent: "Active // Speaking", listening: "Active // Listening", speaking: "Active // Hearing you", thinking: "Active // Thinking" };
+function setState(m, text) {
+  mode = m; $("stateText").textContent = text; $("stateText").classList.toggle("dim", m === "idle" || m === "thinking");
+  $("liveStatus").textContent = muted && callId ? "Active // Muted" : STATUS[m] || m;
+  $("liveStatus").style.color = m === "idle" ? "var(--muted)" : "";
+}
+
+async function refreshStatus() {
+  const s = await fetch("/api/stats").then(r => r.json()).catch(() => null);
+  if (!s) return;
+  models = s.status.models;
+  $("vehicle").placeholder = `default: ${s.config.vehicle}`;
+  $("brandName").textContent = (s.config.agent || "Voice").toUpperCase();
+  const col = models === "ready" ? "good" : models === "failed" ? "bad" : "warn";
+  $("status").innerHTML = `voice models: <b style="color:var(--${col})">${esc(models)}</b>` +
+    (models === "failed" ? ` — typing still works` : models === "loading" ? " — typing works meanwhile" : "");
+  if (models === "loading") setTimeout(refreshStatus, 2000);
+}
+
+// ---------- conversation stream ----------
+const clock = () => new Date().toLocaleTimeString([], { hour12: false });
+function addMsg(role, text, extra = "") {
+  if ($("chat").querySelector(".empty-s")) $("chat").innerHTML = "";
+  $("chat").querySelectorAll(".m.agent:not(.old)").forEach(m => m.classList.add("old"));
+  const d = document.createElement("div");
+  d.className = "m " + role;
+  const who = role === "agent" ? "AGENT" : role === "note" ? "CALL" : "YOU";
+  d.innerHTML = `<div class="av">${role === "agent" ? "✦" : role === "note" ? "ⓘ" : "👤"}</div><div class="bub">
+    <div class="meta">[${clock()}] <b>${who}</b> ${extra}</div>${esc(text) || '<span style="opacity:.6">(silence)</span>'}</div>`;
+  $("chat").appendChild(d); $("chat").scrollTop = $("chat").scrollHeight;
+}
+
+function showTurn(r) {
+  const c = r.customer;
+  const pill = `<span class="pill" style="--c:${moodVar(c.state)}">${esc(c.state)} ${Math.round((c.confidence || 0) * 100)}%</span>`;
+  addMsg("customer", c.transcript, pill);
+  const sc = Object.entries(c.state_scores || {}).sort((a, b) => b[1] - a[1]);
+  $("scores").innerHTML = sc.map(([k, v]) => `<div class="bar" style="--c:${moodVar(k)}"><span class="name">${esc(k)}</span>
+    <span class="track"><span class="fill" style="display:block;width:${v * 100}%"></span></span>
+    <span class="num">${Math.round(v * 100)}%</span></div>`).join("") || '<div class="muted">–</div>';
+  const rows = [["Stage", r.stage], ["Urgency", c.urgency ?? "–"],
+    ["Escalate", c.escalate_to_human ? "yes" : "no"], ["Model time", c.latency_s != null ? c.latency_s + " s" : "–"],
+    ...Object.entries(r.data || {})];
+  if (r.agent.outcome) rows.push(["Outcome", r.agent.outcome]);
+  $("info").innerHTML = rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+}
+
+async function agentSays(a) {
+  addMsg("agent", a.text);
+  if (!a.audio) return;
+  setState("agent", "Agent speaking…");
+  const audio = new Audio(a.audio);
+  try {                                       // feed the agent's voice to the orb
+    playCtx = playCtx || new AudioContext();
+    if (playCtx.state === "suspended") await playCtx.resume();
+    agentAnalyser = playCtx.createAnalyser(); agentAnalyser.fftSize = 512;
+    playCtx.createMediaElementSource(audio).connect(agentAnalyser); agentAnalyser.connect(playCtx.destination);
+  } catch (e) { agentAnalyser = null; }
+  await new Promise(res => { audio.onended = audio.onerror = res; audio.play().catch(res); });
+  agentAnalyser = null;
+}
+
+function listen() {
+  if (!callId) return;
+  chunks = []; preroll = []; speechMs = 0; silenceMs = 0; peak = 0; listenStart = performance.now();
+  if (muted) return setState("listening", "Muted");
+  setState("listening", "Speak now…");
+}
+
+async function startMic() {
+  stream = await navigator.mediaDevices.getUserMedia({ audio: {
+    echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+  ctx = new AudioContext({ sampleRate: SR });
+  const src = ctx.createMediaStreamSource(stream);
+  node = ctx.createScriptProcessor(1024, 1, 1);
+  src.connect(node); node.connect(ctx.destination);
+  // measure room noise for ~0.6 s
+  const samples = [];
+  await new Promise(res => {
+    node.onaudioprocess = e => { samples.push(rms(e.inputBuffer.getChannelData(0))); if (samples.length > 9) res(); };
+  });
+  samples.sort((a, b) => a - b);
+  noise = Math.max(samples[Math.floor(samples.length / 2)], 0.002);
+  node.onaudioprocess = onAudio;
+}
+
+function rms(x) { let s = 0; for (let i = 0; i < x.length; i++) s += x[i] * x[i]; return Math.sqrt(s / x.length); }
+
+function onAudio(e) {
+  const x = new Float32Array(e.inputBuffer.getChannelData(0));
+  const level = rms(x), ms = x.length / SR * 1000;
+  micLevel = muted ? 0 : Math.min(1, level / 0.12);
+  if (muted || (mode !== "listening" && mode !== "speaking")) return;
+  // speech = well above the room noise AND near how loud you talk this turn, so background noise
+  // (TV, fan, people nearby) can't keep the turn open; the noise floor keeps following the room
+  const loud = level > Math.max(noise * 3, 0.008, peak * 0.3);
+  if (!loud) noise = 0.97 * noise + 0.03 * level;
+  else { noise += 0.004 * (level - noise); peak = Math.max(peak, level); }
+  peak *= 0.999;
+  if (mode === "listening") {
+    preroll.push(x); while (preroll.length * ms > PREROLL_MS) preroll.shift();
+    speechMs = loud ? speechMs + ms : 0;
+    if (speechMs >= MIN_SPEECH_MS) { chunks = preroll.slice(); preroll = []; silenceMs = 0; setState("speaking", "Listening…"); }
+    else if (performance.now() - listenStart > NO_ANSWER_S * 1000) sendAudio(new Float32Array(0));
+    return;
+  }
+  chunks.push(x);
+  silenceMs = loud ? 0 : silenceMs + ms;
+  if (silenceMs >= END_SILENCE_MS || chunks.length * ms > MAX_TURN_S * 1000) {
+    const out = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
+    let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; }
+    sendAudio(out);
+  }
+}
+
+async function post(url, body, type = "application/json") {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": type },
+    body: type === "application/json" ? JSON.stringify(body) : body });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+async function handle(promise) {
+  setState("thinking", "Thinking…");
+  try {
+    const r = await promise;
+    showTurn(r);
+    await agentSays(r.agent);
+    if (r.ended) return endCall(r.summary);
+  } catch (err) {
+    addMsg("note", "⚠ " + err.message);
+  }
+  if (callId) listen();
+}
+
+function sendAudio(y) {
+  if (models !== "ready") { setState("idle", "Voice models not ready — type instead"); return; }
+  handle(post(`/api/call/${callId}/turn`, y.buffer, "application/octet-stream"));
+}
+
+$("typed").onsubmit = e => {
+  e.preventDefault();
+  if (!callId || mode === "thinking" || mode === "agent") return;
+  const text = $("text").value.trim(); $("text").value = "";
+  handle(post(`/api/call/${callId}/text`, { text, state: $("mood").value }));
+};
+
+async function startCall() {
+  $("mic").disabled = true;
+  $("chat").innerHTML = ""; $("scores").innerHTML = '<div class="muted" style="font-size:13px">No turn yet.</div>';
+  muted = false; $("mic").classList.remove("muted");
+  try {
+    setState("thinking", "Starting microphone…");
+    if (!ctx) await startMic().catch(err => { addMsg("note", "Microphone unavailable (" + err.message + "). Switch on Typing mode to talk."); setTyping(true); });
+    if (ctx && ctx.state === "suspended") await ctx.resume();
+    setState("thinking", "Calling…");
+    const r = await post("/api/call/start", { vehicle: $("vehicle").value });
+    callId = r.call_id; $("callTag").textContent = callId.replace("call_", "#");
+    $("hang").disabled = $("text").disabled = $("send").disabled = false;
+    $("mic").disabled = false; $("mic").classList.add("on"); $("mic").title = "Mute"; $("micCap").textContent = "Press to mute";
+    $("info").innerHTML = `<dt>Call</dt><dd>${esc(callId)}</dd><dt>Stage</dt><dd>${esc(r.stage)}</dd>`;
+    await agentSays(r.agent);
+    listen();
+  } catch (err) {
+    addMsg("note", "⚠ " + err.message); endCall();
+  }
+}
+
+$("mic").onclick = () => {
+  if (!callId) return startCall();
+  muted = !muted;                             // during a call the mic button mutes / unmutes you
+  $("mic").classList.toggle("muted", muted); $("mic").classList.toggle("on", !muted);
+  $("micCap").textContent = muted ? "Muted · press to unmute" : "Press to mute";
+  if (mode === "listening" || mode === "speaking") listen(); else setState(mode, $("stateText").textContent);
+};
+
+async function endCall(summary) {
+  const id = callId; callId = null;
+  if (id && !summary) summary = (await post(`/api/call/${id}/end`, {}).catch(() => ({}))).summary;
+  if (summary) addMsg("note", summary);
+  muted = false;
+  $("mic").disabled = false; $("mic").classList.remove("on", "muted"); $("mic").title = "Start call";
+  $("hang").disabled = $("text").disabled = $("send").disabled = true;
+  $("micCap").textContent = "Press to start a new call";
+  setState("idle", "Call ended");
+}
+$("hang").onclick = () => endCall();
+
+// ---------- preferences: the agent's voice ----------
+const VOICES = { "en-US": { Male: "en-US-GuyNeural", Female: "en-US-JennyNeural" }, "en-GB": { Male: "en-GB-RyanNeural", Female: "en-GB-SoniaNeural" } };
+let voiceTimer = null;
+const pick = (txtId, on, a, b) => $(txtId).innerHTML = on ? `(${a} / <i>${b}</i>)` : `(<i>${a}</i> / ${b})`;
+function speedUi() {
+  const v = +$("speed").value; $("speed").style.setProperty("--p", ((v + 40) / 80 * 100) + "%");
+  $("speedTxt").textContent = v === 0 ? "normal" : `${v > 0 ? "+" : ""}${v}% ${v > 0 ? "faster" : "slower"}`;
+}
+function prefsUi() {
+  pick("genderTxt", $("gender").checked, "Male", "Female");
+  pick("accentTxt", $("accent").checked, "British", "American");
+  speedUi();
+}
+function saveVoice() {
+  prefsUi();
+  clearTimeout(voiceTimer);
+  voiceTimer = setTimeout(async () => {
+    const voice = VOICES[$("accent").checked ? "en-US" : "en-GB"][$("gender").checked ? "Female" : "Male"];
+    const v = +$("speed").value, rate = `${v >= 0 ? "+" : ""}${v}%`;
+    try {
+      await post("/api/voice", { voice, rate });
+      $("status").innerHTML = `agent voice: <b style="color:var(--cyan)">${esc(voice.replace(/^\w\w-\w\w-|Neural$/g, ""))} ${esc(rate)}</b>` +
+        (callId ? " — from the next reply" : "");
+      setTimeout(refreshStatus, 4000);
+    } catch (e) { $("status").textContent = "Could not change voice: " + e.message; }
+  }, 450);
+}
+["gender", "accent"].forEach(id => $(id).onchange = saveVoice);
+$("speed").oninput = speedUi; $("speed").onchange = saveVoice;
+function setTyping(on) {
+  $("typing").checked = on; $("typed").classList.toggle("show", on);
+  pick("modeTxt", on, "Voice", "Typing");
+  if (on && !$("text").disabled) $("text").focus();
+}
+$("typing").onchange = () => setTyping($("typing").checked);
+fetch("/api/voices").then(r => r.json()).then(v => {
+  const cur = v.voices.find(x => x.name === v.voice);
+  $("gender").checked = cur ? cur.gender === "Female" : /Jenny|Aria|Sonia|Michelle|Ana|Emma|Libby/.test(v.voice);
+  $("accent").checked = !v.voice.startsWith("en-GB");
+  $("speed").value = parseInt(v.rate) || 0;
+  prefsUi();
+}).catch(prefsUi);
+
+// ---------- visuals: orb + header waveform ----------
+const orb = $("orb"), og = orb.getContext("2d"), wave = $("wave"), wg = wave.getContext("2d");
+const stars = Array.from({ length: 70 }, () => ({ a: Math.random() * 6.283, r: .55 + Math.random() * .5, s: Math.random() * 1.4 + .3, p: Math.random() * 6.283 }));
+const hist = new Array(90).fill(0);
+const RINGS = Array.from({ length: 34 }, (_, k) => ({
+  ax: Math.random() * 6.283, ay: Math.random() * 6.283, sx: (Math.random() - .5) * .5, sy: (Math.random() - .5) * .6,
+  p: Math.random() * 6.283, r: .78 + Math.random() * .24, o: .45 + Math.random() * .55,
+  h: [190, 205, 225, 260, 285, 310][k % 6] }));
+let energy = 0, t0 = performance.now();
+function size(c) { const d = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight; if (c.width !== w * d || c.height !== h * d) { c.width = w * d; c.height = h * d; } return d; }
+function agentVol() {
+  if (!agentAnalyser) return 0;
+  const a = new Uint8Array(agentAnalyser.fftSize); agentAnalyser.getByteTimeDomainData(a);
+  let s = 0; for (const v of a) s += ((v - 128) / 128) ** 2; return Math.min(1, Math.sqrt(s / a.length) / .18);
+}
+function frame(now) {
+  const t = (now - t0) / 1000;
+  agentLevel = agentVol();
+  const target = Math.max(micLevel * (mode === "speaking" || mode === "listening" ? 1 : .4), agentLevel) +
+    (mode === "thinking" ? .12 + .08 * Math.sin(t * 6) : 0);
+  energy += (target - energy) * .18;
+  hist.push(energy); hist.shift();
+
+  // orb
+  const d = size(orb), W = orb.width, H = orb.height, cx = W / 2, cy = H / 2, R = Math.min(W, H) * .30;
+  og.clearRect(0, 0, W, H);
+  const halo = og.createRadialGradient(cx, cy, R * .2, cx, cy, R * 1.9);
+  halo.addColorStop(0, `rgba(80,140,255,${.22 + energy * .25})`); halo.addColorStop(.55, "rgba(70,90,255,.06)"); halo.addColorStop(1, "rgba(0,0,0,0)");
+  og.fillStyle = halo; og.fillRect(0, 0, W, H);
+  og.globalCompositeOperation = "lighter";
+  for (const s of stars) {
+    const a = s.a + t * .03 * s.s, rr = R * (1.25 + s.r), tw = .35 + .35 * Math.sin(t * 2 * s.s + s.p);
+    og.fillStyle = `rgba(170,210,255,${tw})`; og.beginPath(); og.arc(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr * .9, s.s * d, 0, 6.283); og.fill();
+  }
+  // ribbons: deformed circles in 3D, each on its own slowly turning axis, drawn additively
+  const idle = mode === "idle" ? .7 : 1, amp = .035 + energy * .2;
+  for (let k = 0; k < RINGS.length; k++) {
+    const g = RINGS[k], ax = g.ax + t * g.sx, ay = g.ay + t * g.sy, ph = g.p + t * (.6 + g.sx);
+    const ca = Math.cos(ax), sa = Math.sin(ax), cb = Math.cos(ay), sb = Math.sin(ay);
+    const hue = g.h + 25 * Math.sin(t * .3 + k);
+    for (const [w, al] of [[5.5, .05], [1.3, .55]]) {         // soft glow, then the bright thread
+      og.strokeStyle = `hsla(${hue},100%,${68 + 10 * Math.sin(ph)}%,${al * g.o * idle})`;
+      og.lineWidth = w * d * (1 + energy);
+      og.beginPath();
+      for (let i = 0; i <= 96; i++) {
+        const u = i / 96 * 6.283;
+        const r = R * (g.r + amp * (Math.sin(u * 3 + ph) * .6 + Math.sin(u * 5 - ph * 1.4 + k) * .4));
+        let x = Math.cos(u) * r, y = Math.sin(u) * r, z = 0;
+        let y2 = y * ca - z * sa, z2 = y * sa + z * ca;          // tilt
+        const x3 = x * cb + z2 * sb, z3 = -x * sb + z2 * cb;    // turn
+        const pz = 1 + z3 / (R * 4);                            // a little perspective
+        i ? og.lineTo(cx + x3 * pz, cy + y2 * pz) : og.moveTo(cx + x3 * pz, cy + y2 * pz);
+      }
+      og.closePath(); og.stroke();
+    }
+  }
+  const core = og.createRadialGradient(cx, cy, 0, cx, cy, R * .9);
+  core.addColorStop(0, `rgba(190,220,255,${.10 + energy * .3})`); core.addColorStop(1, "rgba(60,80,200,0)");
+  og.fillStyle = core; og.beginPath(); og.arc(cx, cy, R * .9, 0, 6.283); og.fill();
+  og.globalCompositeOperation = "source-over";
+
+  // header waveform
+  const wd = size(wave), WW = wave.width, WH = wave.height, n = hist.length, bw = WW / n;
+  wg.clearRect(0, 0, WW, WH);
+  wg.shadowColor = "#38e1ff"; wg.shadowBlur = 8 * wd;
+  for (let i = 0; i < n; i++) {
+    const e = hist[i], jitter = .25 + .75 * Math.abs(Math.sin(i * 1.7 + t * 9));
+    const h = Math.max(2 * wd, (e * .9 + (mode === "idle" ? 0 : .04)) * WH * jitter);
+    wg.fillStyle = `rgba(56,225,255,${.35 + .65 * (i / n)})`;
+    wg.fillRect(i * bw + bw * .2, (WH - h) / 2, Math.max(1, bw * .55), h);
+  }
+  wg.shadowBlur = 0;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+refreshStatus();
+</script>
+</body>
+</html>

@@ -1,0 +1,124 @@
+{
+  "name": "Auto_Waranty",
+  "start": "greeting",
+  "plan": {
+    "mileage_limit": 100000
+  },
+  "goodbye": "Thank you for your time. Goodbye!",
+  "side": {
+    "identify": "I'm {agent}, a virtual assistant calling from {company}.",
+    "ai": "Yes, I'm an automated assistant. I can connect you with a person whenever you like.",
+    "price": "A specialist will go over pricing with you.",
+    "repeat": "Sorry, I didn't catch that.",
+    "resume": "Thank you.",
+    "bad_time": "Sorry if this is a bad time. Would you like me to call back later, or take your number off our list?",
+    "dnc": "I understand. I'll remove your number from our list. Have a good day.",
+    "callback": "No problem, we'll call you back at a better time.",
+    "human": "Of course. I'm connecting you with a member of our team now.",
+    "no_vehicle": "Thanks for your time anyway. Have a great day!",
+    "lost": "I seem to have lost you. We'll try again another time. Goodbye!"
+  },
+  "nodes": {
+    "greeting": {
+      "type": "ask",
+      "text": "Hi, this is {agent} from {company}. How are you today?",
+      "x": -107,
+      "y": 130,
+      "routes": [
+        {
+          "when": "number",
+          "to": "Greeting_Reply"
+        },
+        {
+          "when": "no",
+          "to": "Offer"
+        }
+      ]
+    },
+    "bye": {
+      "type": "end",
+      "text": "Thanks, have a great day!",
+      "outcome": "ended",
+      "x": 1046,
+      "y": 293,
+      "routes": []
+    },
+    "Greeting_Reply": {
+      "type": "say",
+      "text": "I am doing good. Thanks for asking",
+      "x": 240,
+      "y": 127,
+      "routes": [
+        {
+          "when": "any",
+          "to": "Offer"
+        }
+      ]
+    },
+    "Offer": {
+      "type": "say",
+      "text": "The reason for my call is to let you know that we're offering a {years}-year extended warranty on your vehicle, with an additional {miles} miles, which covers your {parts}.",
+      "x": 488,
+      "y": 282,
+      "routes": [
+        {
+          "when": "any",
+          "to": "question"
+        }
+      ]
+    },
+    "question": {
+      "type": "ask",
+      "text": "So you do own a vehicle. Right?",
+      "x": 786,
+      "y": 388,
+      "routes": [
+        {
+          "when": "no",
+          "to": "bye"
+        },
+        {
+          "when": "yes",
+          "to": "finish"
+        }
+      ]
+    },
+    "finish": {
+      "type": "end",
+      "text": "Now I am going to transfer your call to my Senior Agent who will assist you further",
+      "x": 1057,
+      "y": 565,
+      "routes": [],
+      "outcome": "ended"
+    },
+    "question_2": {
+      "type": "ask",
+      "text": "",
+      "x": 375,
+      "y": 632,
+      "routes": []
+    },
+    "choice": {
+      "type": "ask",
+      "text": "How are you Doing?",
+      "x": 275,
+      "y": 356,
+      "routes": [
+        {
+          "when": "answer",
+          "answers": [
+            "Ia"
+          ],
+          "to": ""
+        },
+        {
+          "when": "answer",
+          "answers": [
+            "I"
+          ],
+          "to": ""
+        }
+      ]
+    }
+  }
+}

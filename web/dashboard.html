@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice Agent Dashboard</title>
+<link rel="stylesheet" href="/app.css">
+<style>
+  .layout { grid-template-columns: minmax(0, 1fr) 340px; align-items: start; }
+  .charts { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin-bottom: 16px; }
+  @media (max-width: 1100px) { .layout { grid-template-columns: 1fr; } }
+  @media (max-width: 760px) { .charts { grid-template-columns: 1fr; } }
+  .donut-wrap { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+  .donut { width: 170px; height: 170px; flex: none; }
+  .legend { flex: 1; min-width: 150px; }
+  .legend div { display: flex; align-items: center; gap: 8px; margin: 7px 0; font-size: 13px; }
+  .legend i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .legend b { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .matrix { overflow-x: auto; }
+  .matrix svg { display: block; }
+  .matrix text { fill: var(--muted); font: 11px Inter, system-ui, sans-serif; }
+  .side { position: sticky; top: 80px; display: flex; flex-direction: column; max-height: calc(100vh - 100px); }
+  .side .body { overflow-y: auto; flex: 1; margin: 0 -6px; padding: 0 6px; }
+  .cta { display: flex; gap: 10px; align-items: center; padding: 14px; margin-bottom: 14px; border-radius: 12px;
+    background: linear-gradient(135deg, rgba(124,92,255,.25), rgba(79,124,255,.12)); border: 1px solid rgba(124,92,255,.35); }
+  .cta p { margin: 0; font-size: 13px; flex: 1; }
+  .cta a { text-decoration: none; }
+  .summary { font-size: 12px; color: var(--muted); background: var(--bg2); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .meta span { font-size: 12px; padding: 3px 10px; border-radius: 99px; background: var(--bg2); border: 1px solid var(--line); color: var(--muted); }
+  .meta b { color: var(--ink); font-weight: 500; }
+  .tip { position: fixed; pointer-events: none; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px;
+    padding: 6px 10px; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.4); display: none; z-index: 20; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Voice Agent</h1>
+  <nav><a href="/" class="on">Dashboard</a><a href="/talk">Talk to agent</a><a href="/flow">Call flow</a></nav>
+  <div class="status" id="status">…</div>
+</header>
+<main>
+  <div class="meta" id="meta"></div>
+  <div class="grid tiles">
+    <div class="panel tile" style="--c:var(--accent)"><div class="k"><span class="ic">☎</span>Calls</div><div class="v" id="t-calls">–</div><div class="sub">total logged</div></div>
+    <div class="panel tile" style="--c:var(--accent2)"><div class="k"><span class="ic">💬</span>Customer turns</div><div class="v" id="t-turns">–</div><div class="sub" id="t-avg">–</div></div>
+    <div class="panel tile" style="--c:var(--good)"><div class="k"><span class="ic">★</span>Leads saved</div><div class="v" id="t-leads">–</div><div class="sub" id="t-rate">–</div></div>
+    <div class="panel tile" style="--c:var(--bad)"><div class="k"><span class="ic">⛔</span>Do-not-call</div><div class="v" id="t-dnc">–</div><div class="sub">opted out</div></div>
+  </div>
+  <div class="grid layout">
+    <div>
+      <div class="grid charts">
+        <div class="panel"><h2>Call outcomes</h2><div class="donut-wrap"><svg class="donut" id="donut" viewBox="0 0 120 120"></svg><div class="legend" id="outLegend"></div></div></div>
+        <div class="panel"><h2>Customer moods <span class="badge" id="moodTotal">0</span></h2><div id="moods"></div></div>
+      </div>
+      <div class="panel" style="margin-bottom:16px">
+        <h2>Mood timeline by call <span class="muted" style="font-weight:400;font-size:12px">bubble = customer turn, size = confidence</span></h2>
+        <div class="matrix" id="matrix"></div>
+      </div>
+      <div class="panel" style="margin-bottom:16px">
+        <h2>Calls</h2>
+        <div class="scroll"><table>
+          <thead><tr><th>Started</th><th>Turns</th><th>Mood path</th><th>Last mood</th><th>Outcome</th></tr></thead>
+          <tbody id="calls"></tbody>
+        </table></div>
+      </div>
+      <div class="panel">
+        <h2>Leads</h2>
+        <div class="scroll"><table id="leads"></table></div>
+      </div>
+    </div>
+    <aside class="panel side">
+      <h2>Live calls <span class="badge" id="liveCount">0</span></h2>
+      <div id="live" style="margin-bottom:14px"></div>
+      <div class="cta"><p><b>Talk to the agent</b><br><span class="muted">Start a live test call in your browser.</span></p>
+        <a href="/talk"><button class="primary">Start →</button></a></div>
+      <div class="body" id="detail"><div class="empty">Select a call to read its transcript and play the recordings.</div></div>
+    </aside>
+  </div>
+</main>
+<div class="tip" id="tip"></div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const MOODS = ["neutral","satisfied","frustrated","anxious","confused"];
+const moodVar = m => `var(--${MOODS.includes(m) ? m : "neutral"})`;
+const moodPill = m => m ? `<span class="pill" style="--c:${moodVar(m)}">${esc(m)}</span>` : "";
+const OUT_COLORS = ["#7c5cff", "#4f7cff", "#3ddc97", "#ffb547", "#ff6b81", "#b18cff", "#36c5f0", "#8b90a7"];
+const when = id => { const m = /call_(\d{4})(\d\d)(\d\d)_(\d\d)(\d\d)(\d\d)/.exec(id);
+  return m ? `${m[2]}/${m[3]} ${m[4]}:${m[5]}` : id; };
+let selected = null, lastKey = "";
+
+const tip = $("tip");
+document.addEventListener("mousemove", e => {
+  const t = e.target.closest("[data-tip]");
+  if (!t) { tip.style.display = "none"; return; }
+  tip.innerHTML = t.dataset.tip; tip.style.display = "block";
+  tip.style.left = Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = e.clientY + 14 + "px";
+});
+
+function donut(counts) {
+  const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  const total = entries.reduce((n, e) => n + e[1], 0);
+  const r = 46, C = 2 * Math.PI * r;
+  let off = 0, arcs = "";
+  entries.forEach(([k, v], i) => {
+    const len = v / total * C;
+    arcs += `<circle cx="60" cy="60" r="${r}" fill="none" stroke="${OUT_COLORS[i % OUT_COLORS.length]}" stroke-width="14"
+      stroke-dasharray="${Math.max(len - 2, 0.1)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 60 60)"
+      data-tip="${esc(k)}: <b>${v}</b>" style="cursor:pointer"/>`;
+    off += len;
+  });
+  $("donut").innerHTML = `<circle cx="60" cy="60" r="${r}" fill="none" stroke="var(--bg2)" stroke-width="14"/>${arcs}
+    <text x="60" y="58" text-anchor="middle" fill="var(--ink)" font-size="22" font-weight="700">${total}</text>
+    <text x="60" y="74" text-anchor="middle" fill="var(--muted)" font-size="9">calls</text>`;
+  $("outLegend").innerHTML = entries.map(([k, v], i) =>
+    `<div><i style="background:${OUT_COLORS[i % OUT_COLORS.length]}"></i>${esc(k)}<b>${Math.round(v / total * 100)}%</b></div>`).join("")
+    || '<div class="muted">No calls yet.</div>';
+}
+
+function moodBars(counts) {
+  const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  const total = entries.reduce((n, e) => n + e[1], 0);
+  $("moodTotal").textContent = total + " turns";
+  $("moods").innerHTML = entries.map(([k, v]) => `<div class="bar" style="--c:${moodVar(k)}"><span class="name">${esc(k)}</span>
+    <span class="track"><span class="fill" style="display:block;width:${v / total * 100}%"></span></span>
+    <span class="num">${Math.round(v / total * 100)}%</span></div>`).join("") || '<div class="muted">No data yet.</div>';
+}
+
+async function matrix(calls) {
+  const recent = calls.slice(0, 12);
+  const details = await Promise.all(recent.map(c => fetch(`/api/calls/${c.call_id}`).then(r => r.json())));
+  const rows = details.map(d => ({ id: d.call_id, turns: d.turns.filter(t => t.role === "customer") }));
+  const maxT = Math.max(1, ...rows.map(r => r.turns.length));
+  if (!rows.length) { $("matrix").innerHTML = '<div class="empty">No calls yet.</div>'; return; }
+  const L = 92, cw = 40, rh = 34, W = L + maxT * cw + 10, H = 26 + rows.length * rh;
+  let s = "";
+  for (let i = 0; i < maxT; i++) s += `<text x="${L + i * cw + cw / 2}" y="14" text-anchor="middle">T${i + 1}</text>`;
+  rows.forEach((r, ri) => {
+    const y = 26 + ri * rh + rh / 2;
+    s += `<text x="0" y="${y + 4}">${when(r.id)}</text>
+      <line x1="${L}" x2="${W - 10}" y1="${y}" y2="${y}" stroke="var(--line)" stroke-dasharray="2 4"/>`;
+    r.turns.forEach((t, i) => {
+      const c = moodVar(t.state), rad = 5 + 10 * Math.min(1, t.confidence || 0.3);
+      s += `<circle cx="${L + i * cw + cw / 2}" cy="${y}" r="${rad}" fill="color-mix(in srgb, ${c} 28%, transparent)" stroke="${c}"
+        stroke-width="1.5" style="cursor:pointer" data-tip="<b>${esc(t.state || "?")}</b> ${Math.round((t.confidence || 0) * 100)}%<br>${esc((t.text || "(silence)").slice(0, 60))}"/>`;
+    });
+  });
+  $("matrix").innerHTML = `<svg width="${W}" height="${H}">${s}</svg>`;
+}
+
+async function load() {
+  const [s, calls, leads] = await Promise.all(["/api/stats", "/api/calls", "/api/leads"]
+    .map(u => fetch(u).then(r => r.json())));
+  $("t-calls").textContent = s.calls; $("t-turns").textContent = s.turns;
+  $("t-leads").textContent = s.leads; $("t-dnc").textContent = s.dnc;
+  $("t-avg").textContent = s.calls ? `${(s.turns / s.calls).toFixed(1)} per call` : "–";
+  $("t-rate").textContent = s.calls ? `${Math.round(s.leads / s.calls * 100)}% of calls` : "–";
+  const st = s.status.models;
+  $("status").innerHTML = `models <b style="color:var(--${st === "ready" ? "good" : st === "failed" ? "bad" : "warn"})">● ${esc(st)}</b>`;
+  const cf = s.config;
+  $("meta").innerHTML = [["Company", cf.company], ["Agent", cf.agent], ["Default vehicle", cf.vehicle],
+    ["Speech-to-text", cf.asr], ["Voice", cf.tts]].map(([k, v]) => `<span>${k}: <b>${esc(v)}</b></span>`).join("");
+
+  $("liveCount").textContent = s.live.length;
+  $("live").innerHTML = s.live.map(c => `<div class="summary" style="display:flex;gap:8px;align-items:center">
+      <span class="pill" style="--c:var(--good)">${c.source === "phone" ? "☎ " + esc(c.phone || "phone") : "browser"}</span>
+      <span>${esc(c.stage)} · ${c.turns} turns · ${c.seconds}s</span>${moodPill(c.mood)}</div>`).join("")
+    || `<div class="muted" style="font-size:13px">${s.phone.enabled ? `Phone line ready on port ${s.phone.port}. No calls right now.` : "Phone line off (telephony.enabled in config.yaml)."}</div>`;
+  const key = JSON.stringify([calls, leads.length]);
+  if (key === lastKey) return;          // nothing new: keep charts still
+  lastKey = key;
+  donut(s.outcomes); moodBars(s.moods); matrix(calls);
+
+  $("calls").innerHTML = calls.length ? calls.map(c => `
+    <tr class="click ${c.call_id === selected ? "sel" : ""}" data-id="${c.call_id}">
+      <td>${when(c.call_id)}</td><td>${c.customer_turns}</td>
+      <td>${c.moods.map(m => `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:3px;background:${moodVar(m)}" title="${esc(m)}"></span>`).join("")}</td>
+      <td>${moodPill(c.last_mood)}</td><td>${esc(c.outcome)}</td></tr>`).join("")
+    : `<tr><td colspan="5" class="empty">No calls yet. <a href="/talk">Start one</a>.</td></tr>`;
+  document.querySelectorAll("#calls tr.click").forEach(tr => tr.onclick = () => show(tr.dataset.id));
+
+  if (leads.length) {
+    const cols = Object.keys(leads[0]);
+    $("leads").innerHTML = `<thead><tr>${cols.map(c => `<th>${esc(c.replace(/_/g, " "))}</th>`).join("")}</tr></thead><tbody>` +
+      leads.slice().reverse().map(r => `<tr>${cols.map(c => `<td>${c === "last_mood" ? moodPill(r[c]) : esc(r[c])}</td>`).join("")}</tr>`).join("") + "</tbody>";
+  } else $("leads").innerHTML = `<tr><td class="empty">No leads yet.</td></tr>`;
+}
+
+async function show(id) {
+  selected = id;
+  document.querySelectorAll("#calls tr.click").forEach(tr => tr.classList.toggle("sel", tr.dataset.id === id));
+  const c = await fetch(`/api/calls/${id}`).then(r => r.json());
+  $("detail").innerHTML = `<h2>Call ${when(id)}</h2>
+    ${c.summary ? `<div class="summary">${esc(c.summary)}</div>` : ""}
+    ${c.turns.map(t => `<div class="msg ${t.role}">
+      <div class="who">${t.role === "agent" ? "Agent" : "Customer"} ${moodPill(t.state)}
+        ${t.confidence != null && t.role === "customer" ? `<span>${Math.round(t.confidence * 100)}%</span>` : ""}</div>
+      ${esc(t.text) || '<span class="muted">(silence)</span>'}
+      ${t.audio ? `<audio controls preload="none" src="/api/calls/${id}/${encodeURIComponent(t.audio)}"></audio>` : ""}
+    </div>`).join("") || '<div class="empty">Empty call.</div>'}`;
+  if (innerWidth <= 1100) $("detail").scrollIntoView({ behavior: "smooth" });
+}
+
+load();
+setInterval(load, 4000);
+</script>
+</body>
+</html>

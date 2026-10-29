@@ -1,0 +1,69 @@
+# ================= Outbound call script: extended vehicle warranty =================
+# Edit any sentence. Placeholders filled in automatically:
+#   {company} {agent} {vehicle} {years} {miles} {parts} {limit}
+# Each line has a key (e.g. "zip"). To use your own recording for a line, save it as recordings/<key>.wav
+
+plan:
+  years: 5
+  miles: "100,000"
+  parts: "engine, transmission, drive axle, steering, and heating and cooling system"
+  mileage_limit: 100000
+
+greeting: "Hi, good day! This is {agent}, a virtual assistant calling from {company}. How are you doing today?"
+goodbye: "Thank you so much for your time. Have a great day, goodbye!"
+
+# said before the offer, picked by how the customer answered "how are you?"
+opener_good: ["Glad to hear that!", "That's great to hear.", "Wonderful."]
+opener_bad: ["I'm sorry to hear that. I'll be quick.", "Sorry to hear that, I'll keep this short."]
+
+# the call, step by step
+lines:
+  offer: >-
+    The reason for my call is to let you know that we're offering a {years}-year extended warranty on your vehicle,
+    with an additional {miles} miles, which covers your {parts}. Are you still driving your {vehicle}?
+  vehicle: "Just to confirm, are you still driving your {vehicle}?"
+  other_vehicle: "Thanks for letting me know. Do you have another vehicle you'd like to get covered?"
+  mileage: "All right. May I know how many miles you have on the vehicle right now?"
+  mileage_range: "No problem. Just a rough idea: is it less than {limit} miles, or above {limit} miles?"
+  current_warranty: "So do you have an extended warranty in place right now?"
+  current_price: "All right. And how much are you paying for that? It's fine if you'd rather not say."
+  zip: "Can you confirm your ZIP code, so I can check the plans available in your area?"
+  transfer: >-
+    Perfect. Based on what you've told me, your vehicle qualifies for a lot of benefits.
+    I'm going to connect you with a licensed specialist who will go over the exact coverage and pricing.
+    Just stay on the line, I'd appreciate it.
+  transfer_high: >-
+    Thank you. Since the vehicle is above {limit} miles, I'll connect you with a specialist
+    who can check which plans fit it. Just stay on the line, please.
+
+# simpler wording, used when the customer sounds confused
+simple:
+  vehicle: "We offer extra repair coverage for your car. Is the {vehicle} still your car?"
+  other_vehicle: "Do you have a different car you would like covered?"
+  mileage: "About how many miles does the dashboard show on your car?"
+  mileage_range: "Is it under {limit} miles? Yes or no is fine."
+  current_warranty: "Do you already pay for a repair plan on this car, other than the factory warranty?"
+  current_price: "About how much do you pay each month for that plan?"
+  zip: "What is the five-digit ZIP code where you live?"
+
+# answers to things customers say in the middle of the call
+side:
+  identify: >-
+    I'm {agent}, a virtual assistant calling from {company}. We contact vehicle owners about extended warranty plans.
+    If you'd rather not get these calls, just tell me and I'll take your number off our list.
+  ai: "Yes, I'm an automated assistant. I can connect you with a person whenever you like."
+  price: "The exact price depends on your vehicle and the plan, so the licensed specialist will go over that with you in a moment."
+  repeat: "Sorry, I didn't catch that."
+  confused: "Let me put that more simply."
+  bad_time: "I'm sorry if I've caught you at a bad time. Would you like me to call back later, or take your number off our list?"
+  dnc: "I understand. I'll remove your number from our calling list right away. Sorry for the interruption, and have a good day."
+  callback: "No problem at all. We'll call you back at a better time. Have a great day!"
+  human: "Of course. I'm connecting you with a member of our team now. Please stay on the line."
+  no_vehicle: "Thanks for your time anyway. Have a great day!"
+  lost: "I seem to have lost you. We'll try again another time. Goodbye!"
+  thanks: "Thank you."
+  okay: "Okay."
+  no_problem: "No problem."
+  thats_fine: "That's fine."
+  another: "Great, let's look at that one."
+  resume: "Thank you."
