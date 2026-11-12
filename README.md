@@ -119,3 +119,7 @@ voice_agent/
     ├── tts.py               agent voice with caching
     └── conversation.py      runs the call and saves logs
 ```
+
+## Customer state model
+
+`model.safetensors`, `config.json`, `preprocessor_config.json` and `training_args.bin` at the repo root are the trained customer state model (from the original Voice-Model repo: Remote Agent for Rehamn Tech).
