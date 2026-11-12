@@ -1,0 +1,55 @@
+{
+  "name": "CarVaranty",
+  "start": "greeting",
+  "plan": {
+    "mileage_limit": 100000
+  },
+  "goodbye": "Thank you for your time. Goodbye!",
+  "side": {
+    "identify": "I'm {agent}, I am calling from {company}.",
+    "ai": "Yes, I'm an automated assistant. I can connect you with a person whenever you like.",
+    "price": "A specialist will go over pricing with you.",
+    "repeat": "Sorry, I didn't catch that.",
+    "resume": "Thank you.",
+    "bad_time": "Sorry if this is a bad time. Would you like me to call back later, or take your number off our list?",
+    "dnc": "I understand. I'll remove your number from our list. Have a good day.",
+    "callback": "No problem, we'll call you back at a better time.",
+    "human": "Of course. I'm connecting you with a member of our team now.",
+    "no_vehicle": "Thanks for your time anyway. Have a great day!",
+    "lost": "I seem to have lost you. We'll try again another time. Goodbye!"
+  },
+  "nodes": {
+    "greeting": {
+      "type": "ask",
+      "text": "Hi, this is {agent} from {company}. How are you today?",
+      "x": -174,
+      "y": 23,
+      "routes": [
+        {
+          "when": "any",
+          "to": "Reason"
+        }
+      ]
+    },
+    "bye": {
+      "type": "end",
+      "text": "Thanks, have a great day!",
+      "outcome": "ended",
+      "x": 504,
+      "y": 160,
+      "routes": []
+    },
+    "Reason": {
+      "type": "say",
+      "text": "The reason for my call is to let you know that we're offering a {years}-year extended warranty on your vehicle, with an additional {miles} miles, which covers your {parts}.",
+      "x": 155,
+      "y": -4,
+      "routes": [
+        {
+          "when": "negative",
+          "to": "bye"
+        }
+      ]
+    }
+  }
+}

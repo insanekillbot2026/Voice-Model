@@ -4,3 +4,5 @@ cache/
 logs/
 data/*.csv
 models/*.zip
+data/users.json
+data/session.key

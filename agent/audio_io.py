@@ -53,7 +53,8 @@ class SpeechDetector:
         rms = float(np.sqrt(np.mean(frame ** 2)))
         # speech must be well above the room noise AND near how loud this customer actually talks,
         # so a TV or traffic that starts mid-call doesn't keep the turn open forever
-        loud = rms > max(self.noise * self.energy_factor * louder, self.peak * 0.3)
+        # (capped, so one loud word or a noisy patch can't raise the bar above normal speech)
+        loud = rms > max(min(max(self.noise * self.energy_factor * louder, self.peak * 0.3), 0.03 * louder), 0.002)
         if not loud:
             self.noise = 0.995 * self.noise + 0.005 * rms   # slowly track background noise
         else:

@@ -10,8 +10,11 @@ A flow is a JSON file in scripts/ with "nodes". Each node is one step of the cal
             jumps along that route (a matching answer route on the current step still wins)
 
 Routes: {"when": condition, "to": node id, "say": optional text before the next node, "save": optional value}
-Conditions: yes no dont_know number zip less more negative positive mood answer match data any else
+Conditions: yes no dont_know number zip less more negative positive mood answer match data interrupted any else
 ("answer" = the customer says one of the listed answers, e.g. ["leased", "it's a lease"])
+("interrupted" = the customer cut in while this node's text was still being said)
+Node "interrupt": true (default) lets the caller talk over the node's text; false plays it to the end
+(e.g. a disclosure that must be heard in full).
 ("else" is used once the node's retries are used up). Opt-out, "who is this?", asking for a person,
 silence and frustration are handled on every node exactly like the fixed script.
 """
@@ -22,7 +25,7 @@ from collections import defaultdict
 from .script import (CallScript, DONT_KNOW, LESS, MORE, NEGATIVE_MOOD, NO, YES, Reply, has, parse_miles)
 
 CONDITIONS = ["yes", "no", "dont_know", "number", "zip", "less", "more", "negative", "positive",
-              "mood", "answer", "match", "data", "any", "else"]
+              "mood", "answer", "match", "data", "interrupted", "any", "else"]
 NODE_TYPES = ["ask", "say", "branch", "end", "trigger"]
 TRIGGER_CONDITIONS = ("answer", "match")
 
@@ -105,6 +108,9 @@ class FlowScript(CallScript):
     def node(self, nid=None):
         return self.nodes[nid or self.stage]
 
+    def interruptible(self, stage):
+        return self.nodes.get(stage, {}).get("interrupt", True) is not False
+
     def question(self, nid, confused=False):
         n = self.node(nid)
         if confused and n.get("simple"):
@@ -133,7 +139,7 @@ class FlowScript(CallScript):
                     if "{answer}" not in s:
                         out.append((f"{nid}_r{i}_{j}", self.fill(s)))
         out += [self.side(k) for k in self.script["side"]]
-        return out
+        return out + self.default_side_lines()
 
     @staticmethod
     def _says(route):
@@ -190,6 +196,8 @@ class FlowScript(CallScript):
             if op == "!=":
                 return str(v or "").lower() != want.lower(), v
             return str(v or "").lower() == want.lower(), v
+        if w == "interrupted":
+            return self.cut_in, t
         if w == "any":
             return True, t
         if w == "else":
@@ -264,6 +272,7 @@ class FlowScript(CallScript):
         t = (a.get("transcript") or "").lower().strip()
         mood = a.get("state", "neutral")
         confused = mood == "confused"
+        self.cut_in = a.get("interrupted_at_s") is not None
         if self.stage == "done":
             return Reply([("goodbye", self.fill(self.script["goodbye"]))], end=True, stage="done")
         handled = self.handle_common(t, a, mood)

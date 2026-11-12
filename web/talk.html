@@ -110,7 +110,7 @@
 <body>
 <header>
   <h1>Voice Agent</h1>
-  <nav><a href="/">Dashboard</a><a href="/talk" class="on">Talk to agent</a><a href="/flow">Call flow</a></nav>
+  <nav><a href="/dashboard">Dashboard</a><a href="/reports">Reports</a><a href="/talk" class="on">Talk to agent</a><a href="/flow">Call flow</a><a href="/dialer">Dialer</a><a href="/bots">Bots</a><a href="/users">Users</a></nav>
   <div class="status" id="status">…</div>
 </header>
 <main class="stage" style="max-width:none">
@@ -168,15 +168,22 @@ const MOODS = ["neutral","satisfied","frustrated","anxious","confused"];
 const moodVar = m => `var(--${MOODS.includes(m) ? m : "neutral"})`;
 
 // turn-taking, mirroring config.yaml defaults
-const SR = 16000, END_SILENCE_MS = 600, MIN_SPEECH_MS = 200, MAX_TURN_S = 12, NO_ANSWER_S = 8, PREROLL_MS = 300;
+const SR = 16000, END_SILENCE_MS = 750, MIN_SPEECH_MS = 200, MAX_TURN_S = 12, NO_ANSWER_S = 8, PREROLL_MS = 300;
 
 let callId = null, models = "loading", ctx = null, stream = null, node = null, muted = false;
 let mode = "idle";            // idle | agent | listening | speaking | thinking
 let noise = 0.005, peak = 0, chunks = [], preroll = [], speechMs = 0, silenceMs = 0, listenStart = 0;
 let micLevel = 0, agentLevel = 0, agentAnalyser = null, playCtx = null;
+// always listening: talking over the agent for BARGE_MS stops it (lines marked "can't interrupt" play out)
+const BARGE_MS = 350, BARGE_GRACE_MS = 600, HOLD_S = 20;
+let cur = null, bargeMs = 0, bargeBuf = [], interruptAt = null;
 
 const STATUS = { idle: "Idle", agent: "Active // Speaking", listening: "Active // Listening", speaking: "Active // Hearing you", thinking: "Active // Thinking" };
+// speech heard while the agent is working out its reply: the caller hadn't finished
+let late = { on: false, ms: 0, silence: 0, buf: [] };
+
 function setState(m, text) {
+  if (m === "thinking" && mode !== "thinking") late = { on: false, ms: 0, silence: 0, buf: [] };
   mode = m; $("stateText").textContent = text; $("stateText").classList.toggle("dim", m === "idle" || m === "thinking");
   $("liveStatus").textContent = muted && callId ? "Active // Muted" : STATUS[m] || m;
   $("liveStatus").style.color = m === "idle" ? "var(--muted)" : "";
@@ -222,26 +229,107 @@ function showTurn(r) {
   $("info").innerHTML = rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
 }
 
-async function agentSays(a) {
-  addMsg("agent", a.text);
-  if (!a.audio) return;
-  setState("agent", "Agent speaking…");
-  const audio = new Audio(a.audio);
+// plays the agent's line (from `from` seconds when carrying on after an interruption);
+// true = the customer cut in and is being listened to
+async function agentSays(a, from = null) {
+  if (from == null) addMsg("agent", a.text);
+  if (!a.audio) return false;
+  if (from == null && late.on && a.interruptible !== false) {
+    // the caller kept talking while the reply was being made: don't talk over them. Listen to the rest,
+    // then it's handled like a cut-in at the start of this line ("yeah" = say it, a real answer = new reply)
+    interruptAt = { at: 0, length: 0, a };
+    chunks = late.buf; silenceMs = late.silence; speechMs = 0;
+    late = { on: false, ms: 0, silence: 0, buf: [] };
+    setState("speaking", "Listening…");
+    addMsg("note", "✋ you were still talking, so the agent waited");
+    return true;
+  }
+  setState("agent", from == null ? "Agent speaking…" : "Agent carries on…");
+  // download the whole line first, then play it: playing while it streams in stutters on a slow connection
+  let src = a.audio;
+  try { const r = await fetch(a.audio); if (r.ok) src = URL.createObjectURL(await r.blob()); } catch (e) {}
+  if (!callId) return true;                   // the call was ended while the line was downloading
+  const audio = new Audio(src);
   try {                                       // feed the agent's voice to the orb
     playCtx = playCtx || new AudioContext();
     if (playCtx.state === "suspended") await playCtx.resume();
     agentAnalyser = playCtx.createAnalyser(); agentAnalyser.fftSize = 512;
     playCtx.createMediaElementSource(audio).connect(agentAnalyser); agentAnalyser.connect(playCtx.destination);
   } catch (e) { agentAnalyser = null; }
-  await new Promise(res => { audio.onended = audio.onerror = res; audio.play().catch(res); });
-  agentAnalyser = null;
+  const cutIn = await new Promise(res => {
+    // cut-ins count from when the voice is actually heard, not while the audio is still downloading
+    cur = { audio, a, start: Infinity, done: res };
+    audio.onplaying = () => { if (cur && cur.audio === audio && cur.start === Infinity) cur.start = performance.now(); };
+    bargeMs = 0; bargeBuf = [];
+    audio.onended = audio.onerror = () => res(false);
+    const go = () => audio.play().catch(() => res(false));
+    if (from) audio.onloadedmetadata = () => { audio.currentTime = from; go(); }; else go();
+  });
+  cur = null; agentAnalyser = null;
+  return cutIn;
+}
+
+function checkLate(x, level, ms) {
+  const loud = level > speechBar();
+  late.buf.push(x);
+  if (!late.on) {                                        // keep only a short lead-in until it's clearly speech
+    while (late.buf.length * ms > PREROLL_MS + BARGE_MS) late.buf.shift();
+    late.ms = loud ? late.ms + ms : Math.max(0, late.ms - ms / 2);
+    if (late.ms >= BARGE_MS) { late.on = true; late.silence = 0; setState("thinking", "Still listening…"); }
+    return;
+  }
+  late.silence = loud ? 0 : late.silence + ms;
+}
+
+function checkBarge(x, level, ms) {
+  if (!cur || !cur.a.interruptible || performance.now() - cur.start < BARGE_GRACE_MS) return;
+  const loud = level > Math.max(noise * 3, 0.008);      // the server drops the agent's own echo if it slips in
+  bargeBuf.push(x); while (bargeBuf.length * ms > PREROLL_MS + BARGE_MS) bargeBuf.shift();
+  // speech dips between words: a quiet frame only takes some time off instead of starting over
+  bargeMs = loud ? bargeMs + ms : Math.max(0, bargeMs - ms / 2);
+  if (bargeMs < BARGE_MS) return;
+  const c = cur, au = c.audio;
+  interruptAt = { at: au.currentTime || 0, length: isFinite(au.duration) ? au.duration : 0, a: c.a };
+  let v = 1;                                             // trail off instead of cutting mid-sound
+  const t = setInterval(() => { v -= 0.25; if (v <= 0) { clearInterval(t); au.pause(); } else au.volume = v; }, 20);
+  chunks = bargeBuf; bargeBuf = []; bargeMs = 0; silenceMs = 0; peak = level;
+  setState("speaking", "Listening…");
+  addMsg("note", "✋ you cut in, so the agent stopped to listen");
+  c.done(true);
+}
+
+async function sendInterrupt(y) {
+  const ia = interruptAt;
+  setState("thinking", "Thinking…"); late.armed = true;
+  try {
+    const r = await post(`/api/call/${callId}/interrupt?at=${ia.at}&length=${ia.length}&asked=${ia.asked ? 1 : 0}`,
+      i16(y), "audio/L16");
+    if (r.answered) { interruptAt = null; if (await afterTurn(r)) return; }
+    else if ("ask" in r) {           // "sorry, what was that?", then listen; the line carries on after
+      ia.asked = true;
+      await agentSays({ text: r.text, audio: r.ask, interruptible: false });
+      return listen();
+    }
+    else if (r.hold) { addMsg("note", "⏸ the agent waits for you"); return listen(); }
+    else { interruptAt = null; if (await agentSays(ia.a, r.resume_at)) return; }
+  } catch (err) {                    // couldn't check what was said: carry on rather than go quiet
+    interruptAt = null; addMsg("note", "⚠ " + err.message);
+    if (callId && await agentSays(ia.a, Math.max(0, ia.at - 2))) return;
+  }
+  if (callId) listen();
+}
+
+async function resumeAfterHold() {                       // nothing said while on hold: carry on talking
+  const ia = interruptAt; interruptAt = null;
+  setState("agent", "Agent carries on…");
+  if (!(await agentSays(ia.a, Math.max(0, ia.at - 2))) && callId) listen();
 }
 
 function listen() {
   if (!callId) return;
   chunks = []; preroll = []; speechMs = 0; silenceMs = 0; peak = 0; listenStart = performance.now();
   if (muted) return setState("listening", "Muted");
-  setState("listening", "Speak now…");
+  setState("listening", "");
 }
 
 async function startMic() {
@@ -261,24 +349,34 @@ async function startMic() {
   node.onaudioprocess = onAudio;
 }
 
+// how loud a frame must be to count as speech: above the room noise and near your own level this turn,
+// but never above 0.03, so a noisy room or a loud first word can't make normal speech "silence"
+const speechBar = () => Math.max(Math.min(Math.max(noise * 3, peak * 0.3), 0.03), 0.008);
+
 function rms(x) { let s = 0; for (let i = 0; i < x.length; i++) s += x[i] * x[i]; return Math.sqrt(s / x.length); }
 
 function onAudio(e) {
   const x = new Float32Array(e.inputBuffer.getChannelData(0));
   const level = rms(x), ms = x.length / SR * 1000;
   micLevel = muted ? 0 : Math.min(1, level / 0.12);
+  if (!muted && mode === "agent") return checkBarge(x, level, ms);
+  if (!muted && mode === "thinking" && late.armed) return checkLate(x, level, ms);
   if (muted || (mode !== "listening" && mode !== "speaking")) return;
   // speech = well above the room noise AND near how loud you talk this turn, so background noise
   // (TV, fan, people nearby) can't keep the turn open; the noise floor keeps following the room
-  const loud = level > Math.max(noise * 3, 0.008, peak * 0.3);
-  if (!loud) noise = 0.97 * noise + 0.03 * level;
-  else { noise += 0.004 * (level - noise); peak = Math.max(peak, level); }
+  const loud = level > speechBar();
+  // the noise floor follows the quietest moments: it drops fast and only creeps up slowly, so quiet speech
+  // (or the browser's auto-gain boosting the room) can't push it up until your voice stops counting
+  if (level < noise) noise = 0.7 * noise + 0.3 * level;
+  else if (!loud) noise += 0.004 * (level - noise);
+  if (loud) peak = Math.max(peak, level);
   peak *= 0.999;
   if (mode === "listening") {
     preroll.push(x); while (preroll.length * ms > PREROLL_MS) preroll.shift();
-    speechMs = loud ? speechMs + ms : 0;
+    speechMs = loud ? speechMs + ms : Math.max(0, speechMs - ms / 2);   // a dip between syllables doesn't start over
     if (speechMs >= MIN_SPEECH_MS) { chunks = preroll.slice(); preroll = []; silenceMs = 0; setState("speaking", "Listening…"); }
-    else if (performance.now() - listenStart > NO_ANSWER_S * 1000) sendAudio(new Float32Array(0));
+    else if (performance.now() - listenStart > (interruptAt && !interruptAt.asked ? HOLD_S : NO_ANSWER_S) * 1000)
+      interruptAt ? resumeAfterHold() : sendAudio(new Float32Array(0));
     return;
   }
   chunks.push(x);
@@ -286,8 +384,15 @@ function onAudio(e) {
   if (silenceMs >= END_SILENCE_MS || chunks.length * ms > MAX_TURN_S * 1000) {
     const out = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
     let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; }
-    sendAudio(out);
+    interruptAt ? sendInterrupt(out) : sendAudio(out);
   }
+}
+
+// the caller's audio goes up as 16-bit samples: half the size of float32, same quality for speech
+function i16(y) {
+  const out = new Int16Array(y.length);
+  for (let i = 0; i < y.length; i++) { const v = Math.max(-1, Math.min(1, y[i])); out[i] = v < 0 ? v * 32768 : v * 32767; }
+  return out.buffer;
 }
 
 async function post(url, body, type = "application/json") {
@@ -299,21 +404,25 @@ async function post(url, body, type = "application/json") {
 }
 
 async function handle(promise) {
-  setState("thinking", "Thinking…");
+  setState("thinking", "Thinking…"); late.armed = true;      // only after the caller answered, not while calling
   try {
-    const r = await promise;
-    showTurn(r);
-    await agentSays(r.agent);
-    if (r.ended) return endCall(r.summary);
+    if (await afterTurn(await promise)) return;
   } catch (err) {
     addMsg("note", "⚠ " + err.message);
   }
   if (callId) listen();
 }
 
+async function afterTurn(r) {       // true = nothing more to do here (call ended, or the customer cut in)
+  showTurn(r);
+  if (await agentSays(r.agent)) return true;
+  if (r.ended) { endCall(r.summary); return true; }
+  return false;
+}
+
 function sendAudio(y) {
   if (models !== "ready") { setState("idle", "Voice models not ready — type instead"); return; }
-  handle(post(`/api/call/${callId}/turn`, y.buffer, "application/octet-stream"));
+  handle(post(`/api/call/${callId}/turn`, i16(y), "audio/L16"));
 }
 
 $("typed").onsubmit = e => {
@@ -337,8 +446,7 @@ async function startCall() {
     $("hang").disabled = $("text").disabled = $("send").disabled = false;
     $("mic").disabled = false; $("mic").classList.add("on"); $("mic").title = "Mute"; $("micCap").textContent = "Press to mute";
     $("info").innerHTML = `<dt>Call</dt><dd>${esc(callId)}</dd><dt>Stage</dt><dd>${esc(r.stage)}</dd>`;
-    await agentSays(r.agent);
-    listen();
+    if (!(await agentSays(r.agent))) listen();
   } catch (err) {
     addMsg("note", "⚠ " + err.message); endCall();
   }
@@ -365,7 +473,8 @@ async function endCall(summary) {
 $("hang").onclick = () => endCall();
 
 // ---------- preferences: the agent's voice ----------
-const VOICES = { "en-US": { Male: "en-US-GuyNeural", Female: "en-US-JennyNeural" }, "en-GB": { Male: "en-GB-RyanNeural", Female: "en-GB-SoniaNeural" } };
+// piper voices installed on the server (models/piper)
+const VOICES = { "en-US": { Male: "en_US-ryan-medium", Female: "en_US-amy-medium" }, "en-GB": { Male: "en_GB-alan-medium", Female: "en_GB-alba-medium" } };
 let voiceTimer = null;
 const pick = (txtId, on, a, b) => $(txtId).innerHTML = on ? `(${a} / <i>${b}</i>)` : `(<i>${a}</i> / ${b})`;
 function speedUi() {
@@ -385,7 +494,7 @@ function saveVoice() {
     const v = +$("speed").value, rate = `${v >= 0 ? "+" : ""}${v}%`;
     try {
       await post("/api/voice", { voice, rate });
-      $("status").innerHTML = `agent voice: <b style="color:var(--cyan)">${esc(voice.replace(/^\w\w-\w\w-|Neural$/g, ""))} ${esc(rate)}</b>` +
+      $("status").innerHTML = `agent voice: <b style="color:var(--cyan)">${esc(voice.replace(/^\w\w_\w\w-|-medium$/g, ""))} ${esc(rate)}</b>` +
         (callId ? " — from the next reply" : "");
       setTimeout(refreshStatus, 4000);
     } catch (e) { $("status").textContent = "Could not change voice: " + e.message; }

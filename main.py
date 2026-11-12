@@ -34,28 +34,18 @@ def pick_device(pref):
 
 def build_assessor(cfg):
     from agent.asr import Transcriber
-    from agent.assess import Assessor
-    from agent.emotion import EmotionModel
+    from agent.assess import Assessor, NoVoiceModel
 
     device = pick_device(cfg["model"]["device"])
     t = time.time()
-    print(f"⏳ Loading your trained voice model from {cfg['model']['emotion_model_dir']} ({device})...")
-    emotion = EmotionModel(cfg["model"]["emotion_model_dir"], device=device)
-    print(f"   moods it detects: {', '.join(emotion.labels)}")
+    emotion = NoVoiceModel()        # the mood model is not loaded: replies come from the script
     print(f"⏳ Loading speech-to-text ({cfg['asr']['model']})...")
     from agent.memory import keep_resident, physical_cores
     asr = Transcriber(cfg["asr"]["model"], device=device, language=cfg["asr"]["language"],
                       compute_type=cfg["asr"]["compute_type"],
                       cpu_threads=cfg["asr"]["cpu_threads"] or physical_cores())
     print(f"   using {asr.backend}")
-    sentiment = None
-    if cfg["sentiment"]["enabled"]:
-        from transformers import pipeline
-        print("⏳ Loading text sentiment...")
-        sentiment = pipeline("sentiment-analysis", model=cfg["sentiment"]["model"],
-                             device=0 if device == "cuda" else -1)
-    assessor = Assessor(emotion, asr, sentiment, mood_wait_s=cfg["model"]["mood_wait_ms"] / 1000,
-                        mood=cfg["model"]["mood"])
+    assessor = Assessor(emotion, asr, None, mood="off")
     # warm-up so the first real turn isn't slow
     import numpy as np
     assessor.assess(np.random.randn(16000).astype("float32") * 0.01)
@@ -91,19 +81,7 @@ def check(cfg):
             if "PortAudio" in str(e):
                 hint = "  ← PortAudio missing (Linux: sudo apt install portaudio19-dev; Mac: brew install portaudio)"
             print(f"  {'⚪' if optional else '❌'} {mod:15s} {why}{'' if optional else hint}")
-    md = cfg["model"]["emotion_model_dir"]
     print()
-    if os.path.isdir(md) and os.path.exists(os.path.join(md, "config.json")):
-        from agent.emotion import model_info
-        info = model_info(md)
-        print(f"  ✅ trained model found: {md}\n     {info['architecture']}, moods: {', '.join(info['labels'])}")
-        has_weights = any(f.endswith((".safetensors", ".bin")) for f in info["files"])
-        if not has_weights:
-            ok = False
-            print("  ❌ no model.safetensors / pytorch_model.bin in that folder")
-    else:
-        ok = False
-        print(f"  ❌ trained model not found at {md}\n     Put your 'customer_state_model' folder there (see README).")
     if not os.path.exists(cfg["call"]["script"]):
         ok = False
         print(f"  ❌ call script not found: {cfg['call']['script']}")

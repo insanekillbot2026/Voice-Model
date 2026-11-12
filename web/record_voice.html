@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Record a Voice</title>
+<link rel="stylesheet" href="/app.css">
+<style>
+  .box { max-width: 760px; margin: 0 auto; }
+  .f label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
+  .f input[type=text] { width: 100%; box-sizing: border-box; }
+  .agree { display: flex; gap: 10px; align-items: flex-start; margin: 16px 0; font-size: 14px; line-height: 1.5; }
+  .agree input { margin-top: 4px; }
+  .bar { height: 8px; border-radius: 8px; background: var(--bg2); overflow: hidden; margin: 8px 0 4px; }
+  .bar i { display: block; height: 100%; background: var(--good); }
+  .meta { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .line { font-size: 28px; line-height: 1.4; margin: 24px 0; min-height: 160px; overflow-wrap: anywhere; }
+  .ctl { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .ctl .rec { min-width: 150px; font-size: 16px; padding: 10px 16px; }
+  .ctl .rec.live { background: var(--bad); border-color: var(--bad); color: #fff; }
+  .msg { min-height: 22px; margin-top: 12px; font-size: 14px; color: var(--muted); }
+  .msg.good { color: var(--good); } .msg.bad { color: var(--bad); }
+  .dots { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 18px; }
+  .dots button { width: 30px; height: 30px; padding: 0; font-size: 11px; font-variant-numeric: tabular-nums; }
+  .dots button.done { background: var(--good); border-color: var(--good); color: #06281a; }
+  .dots button.on { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .tips { margin: 8px 0 0; padding-left: 18px; font-size: 14px; color: var(--muted); line-height: 1.6; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Voice Agent</h1>
+  <nav><a href="/dashboard">Dashboard</a><a href="/reports">Reports</a><a href="/talk">Talk to agent</a><a href="/flow">Call flow</a><a href="/dialer">Dialer</a><a href="/bots">Bots</a><a href="/record-voice" class="on">Record voice</a><a href="/users">Users</a><a href="/" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>location.href='/');return false">Log out</a></nav>
+  <div class="status">Record a new agent voice</div>
+</header>
+<main class="box">
+  <section class="panel f" id="setup">
+    <h2>New voice</h2>
+    <label for="vname">Voice name (lowercase, no spaces)</label>
+    <input type="text" id="vname" placeholder="sarah" autocomplete="off">
+    <label for="speaker">Speaker's full name</label>
+    <input type="text" id="speaker" autocomplete="off">
+    <div class="agree"><input type="checkbox" id="agreed"><label for="agreed" style="margin:0;font-size:14px;color:var(--ink)" id="statement">I am the speaker, and I give permission for these recordings to be used to train an AI voice that will speak on automated sales calls.</label></div>
+    <button class="primary" id="start">Continue</button>
+    <div class="msg" id="setupMsg"></div>
+  </section>
+
+  <section class="panel" id="studio" hidden>
+    <div class="meta"><b id="who"></b><span id="count"></span></div>
+    <div class="bar"><i id="fill" style="width:0"></i></div>
+    <div class="meta"><span id="mins"></span><span>Press Space to start and stop</span></div>
+    <div class="line" id="line" aria-live="polite"></div>
+    <div class="ctl">
+      <button class="rec" id="rec">● Record</button>
+      <button id="play" disabled>▶ Play take</button>
+      <button id="prev">‹ Back</button>
+      <button id="next">Next ›</button>
+    </div>
+    <div class="msg" id="msg"></div>
+    <div class="dots" id="dots"></div>
+    <ul class="tips">
+      <li>Use a quiet room with the same microphone at the same distance for every line.</li>
+      <li>Read exactly what is on screen in a friendly phone voice. If you stumble, press Record again.</li>
+    </ul>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const SR = 22050;
+let ds = null, i = 0, recorder = null, busy = false, player = null;
+const say = (id, t, c = "") => { $(id).textContent = t; $(id).className = "msg " + c; };
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+const api = async (u, o) => { const r = await fetch(u, o); if (r.status === 401) { location.href = "/?login=1&next=/record-voice"; throw new Error("please log in"); }
+  const j = await r.json(); if (!r.ok) throw new Error(j.error || "failed"); return j; };
+
+async function begin() {
+  const name = $("vname").value.trim().toLowerCase();
+  try {
+    let d = await api(`/api/voice-data/${encodeURIComponent(name)}`);
+    if (!d.consent) d = await api(`/api/voice-data/${encodeURIComponent(name)}/consent`, { method: "POST",
+      body: JSON.stringify({ speaker: $("speaker").value, agreed: $("agreed").checked, statement: $("statement").textContent }) });
+    ds = d; i = Math.max(0, ds.lines.findIndex(l => !l.seconds));
+    $("setup").hidden = true; $("studio").hidden = false; draw();
+  } catch (e) { say("setupMsg", e.message, "bad"); }
+}
+function draw() {
+  const l = ds.lines[i], done = ds.lines.filter(x => x.seconds).length;
+  $("who").textContent = `${ds.name} · ${ds.consent.speaker}`;
+  $("count").textContent = `Line ${i + 1} of ${ds.lines.length} · ${done} recorded`;
+  $("mins").textContent = `${mmss(ds.seconds)} recorded of ${mmss(ds.target_seconds)} needed to train`;
+  $("fill").style.width = Math.min(100, ds.seconds / ds.target_seconds * 100) + "%";
+  $("line").textContent = l.text;
+  $("play").disabled = !l.seconds; $("prev").disabled = i === 0; $("next").disabled = i === ds.lines.length - 1;
+  $("dots").replaceChildren(...ds.lines.map((x, n) => { const b = document.createElement("button");
+    b.textContent = n + 1; b.title = x.text; b.className = (x.seconds ? "done " : "") + (n === i ? "on" : "");
+    b.onclick = () => go(n); return b; }));
+}
+function go(n) { if (recorder || busy) return; i = Math.max(0, Math.min(ds.lines.length - 1, n)); say("msg", ""); draw(); }
+
+async function toggle() {
+  if (busy) return;
+  if (recorder) { recorder.stop(); return; }
+  let stream;       // raw microphone: browser clean-up effects would end up in the trained voice
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
+  catch { return say("msg", "The microphone is blocked. Allow it in the browser. This page needs https or http://localhost.", "bad"); }
+  const chunks = [], t0 = Date.now(), key = ds.lines[i].key;
+  recorder = new MediaRecorder(stream);
+  recorder.ondataavailable = e => chunks.push(e.data);
+  const tick = setInterval(() => $("rec").textContent = `■ Stop ${Math.floor((Date.now() - t0) / 1000)}s`, 250);
+  $("rec").classList.add("live"); $("rec").textContent = "■ Stop"; say("msg", "Recording. Read the line now.");
+  recorder.onstop = async () => {
+    clearInterval(tick); stream.getTracks().forEach(t => t.stop()); recorder = null;
+    $("rec").classList.remove("live"); $("rec").textContent = "● Record";
+    await save(key, await new Blob(chunks).arrayBuffer());
+  };
+  recorder.start();
+}
+async function save(key, buf) {
+  busy = true; say("msg", "Saving…");
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const decoded = await ctx.decodeAudioData(buf); ctx.close();
+    const off = new OfflineAudioContext(1, Math.ceil(decoded.duration * SR), SR);
+    const src = off.createBufferSource(); src.buffer = decoded; src.connect(off.destination); src.start();
+    const x = trim((await off.startRendering()).getChannelData(0));
+    let peak = 0; for (const s of x) peak = Math.max(peak, Math.abs(s));
+    if (peak < 0.05) throw new Error("that was too quiet. Move closer to the microphone and record it again.");
+    if (peak >= 0.995) throw new Error("that was too loud and distorted. Move back a little and record it again.");
+    ds = await api(`/api/voice-data/${encodeURIComponent(ds.name)}/rec/${key}`, { method: "POST", body: wav(x, 0.9 / peak) });
+    say("msg", "Saved. Press Play to check it, or go to the next line.", "good");
+    const n = ds.lines.findIndex(l => l.key === key); if (n >= 0) i = n; draw();
+  } catch (e) { say("msg", "Not saved: " + e.message, "bad"); }
+  busy = false;
+}
+function trim(x) {
+  const thr = 0.02, pad = Math.floor(SR * 0.2); let a = 0, b = x.length - 1;
+  while (a < b && Math.abs(x[a]) < thr) a++;
+  while (b > a && Math.abs(x[b]) < thr) b--;
+  return x.subarray(Math.max(0, a - pad), Math.min(x.length, b + pad));
+}
+function wav(x, gain) {
+  const v = new DataView(new ArrayBuffer(44 + x.length * 2)), w = (o, s) => [...s].forEach((c, n) => v.setUint8(o + n, c.charCodeAt(0)));
+  w(0, "RIFF"); v.setUint32(4, 36 + x.length * 2, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, SR, true); v.setUint32(28, SR * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, x.length * 2, true);
+  x.forEach((s, n) => v.setInt16(44 + n * 2, Math.max(-1, Math.min(1, s * gain)) * 32767, true));
+  return v.buffer;
+}
+$("start").onclick = begin;
+$("rec").onclick = toggle;
+$("prev").onclick = () => go(i - 1);
+$("next").onclick = () => go(i + 1);
+$("play").onclick = () => { if (player) player.pause(); player = new Audio(`/api/voice-data/${encodeURIComponent(ds.name)}/${ds.lines[i].key}.wav?t=${Date.now()}`); player.play(); };
+document.addEventListener("keydown", e => {
+  if (e.code !== "Space" || $("studio").hidden || e.repeat) return;
+  e.preventDefault(); if (document.activeElement) document.activeElement.blur(); toggle();
+});
+</script>
+</body>
+</html>

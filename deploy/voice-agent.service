@@ -1,0 +1,16 @@
+[Unit]
+Description=AI voice agent (AudioSocket for VICIdial)
+After=network-online.target asterisk.service
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/opt/voice_agent
+Environment=HF_HUB_OFFLINE=1
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/voice_agent/.venv/bin/python main.py --mode web
+Restart=always
+RestartSec=5
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

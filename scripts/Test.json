@@ -21,40 +21,77 @@
   "nodes": {
     "greeting": {
       "type": "ask",
-      "text": "Hello mother fucker",
-      "x": -178,
-      "y": 76,
+      "text": "Hello mother fucker are u mobeen",
+      "reask": "Which one do you like most: a goat, a lion or a cow?",
+      "max_tries": 2,
+      "x": -194,
+      "y": 119,
       "routes": [
         {
-          "when": "dont_know",
-          "to": "statement",
-          "say": "I am doing good"
+          "when": "answer",
+          "answers": [
+            "goat",
+            "goats"
+          ],
+          "to": "Goat"
         },
         {
-          "when": "any",
+          "when": "answer",
+          "answers": [
+            "lion",
+            "lions"
+          ],
+          "to": "Lion"
+        },
+        {
+          "when": "answer",
+          "answers": [
+            "cow",
+            "cows"
+          ],
+          "to": "Cow"
+        },
+        {
+          "when": "no",
+          "to": "bye"
+        },
+        {
+          "when": "else",
           "to": "bye"
         }
       ]
     },
     "bye": {
       "type": "end",
-      "text": "Thanks, have a great day!",
+      "text": "No problem. Thanks, have a great day!",
       "outcome": "ended",
-      "x": 285,
-      "y": 309,
+      "x": 81,
+      "y": 547,
       "routes": []
     },
-    "statement": {
-      "type": "say",
-      "text": "fuck you",
-      "x": 240,
-      "y": 62,
-      "routes": [
-        {
-          "when": "any",
-          "to": "bye"
-        }
-      ]
+    "Goat": {
+      "type": "end",
+      "text": "You chose the goat. Great choice!",
+      "x": 570,
+      "y": 167,
+      "routes": [],
+      "outcome": "chose goat"
+    },
+    "Lion": {
+      "type": "end",
+      "text": "You chose the lion. Great choice!",
+      "x": 583,
+      "y": 277,
+      "routes": [],
+      "outcome": "chose lion"
+    },
+    "Cow": {
+      "type": "end",
+      "text": "You chose the cow. Great choice!",
+      "x": 547,
+      "y": 392,
+      "routes": [],
+      "outcome": "chose cow"
     }
   }
 }

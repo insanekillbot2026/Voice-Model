@@ -45,6 +45,15 @@ def trim_to_speech(y, sr=16000, pad_s=0.2):
     return y[max(0, speech[0] - pad) * f:min(n, speech[-1] + 1 + pad) * f]
 
 
+class NoVoiceModel:
+    """Stands in for the trained mood model: the call follows the script, mood comes from the words only."""
+    labels = ["neutral", "satisfied", "frustrated", "anxious", "confused"]
+
+    def predict(self, y):
+        # lean to neutral: with equal scores the loudness bonus made every turn "frustrated"
+        return {k: (0.3 if k == "neutral" else 0.175) for k in self.labels}
+
+
 class Assessor:
     def __init__(self, emotion_model, transcriber, sentiment=None, sr=16000, mood_wait_s=0.6, mood="background"):
         self.emotion = emotion_model
@@ -112,6 +121,8 @@ class Assessor:
         return out
 
     def combine(self, voice, transcript, ac, latency=0.0):
+        # the small speech models often hear a one-word "No." as "Now."
+        transcript = re.sub(r"^\s*now\s*[.!?]?\s*$", "No.", transcript, flags=re.I)
         sent = self._sentiment(transcript)
         t = transcript.lower()
         neg, pos, neu = sent.get("negative", 0), sent.get("positive", 0), sent.get("neutral", 0)
@@ -133,7 +144,9 @@ class Assessor:
             scores["neutral"] = (0.6 + 0.4 * (1 - w_text)) * voice["neutral"] + 0.4 * w_text * neu
         total = sum(scores.values()) or 1.0
         scores = {k: v / total for k, v in scores.items()}
-        state = max(scores, key=scores.get)
+        state = max(scores, key=lambda k: scores[k])
+        if isinstance(self.emotion, NoVoiceModel):     # no mood model: every turn is neutral
+            scores, state = {"neutral": 1.0}, "neutral"
 
         words_per_sec = len(transcript.split()) / max(ac["speech_sec"], 0.3)
         urgency = min(1.0, 0.5 * float(bool(re.search(URGENT_WORDS, t))) + 0.3 * float(words_per_sec > 3.3)

@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bots</title>
+<link rel="stylesheet" href="/app.css">
+<style>
+  .head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+  .head h2 { margin: 0; flex: 1; }
+  .hint { font-size: 12px; color: var(--muted); }
+  table.bots { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.bots th { text-align: left; font-size: 11px; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  table.bots td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  table.bots td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  table.bots input, table.bots select { width: 100%; box-sizing: border-box; min-width: 120px; }
+  .id { font-family: ui-monospace, Consolas, monospace; font-weight: 600; }
+  .acts { white-space: nowrap; display: flex; gap: 4px; }
+  .add { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+  .add input { width: 140px; }
+  .msgline { font-size: 12px; min-height: 16px; }
+  .ok { color: var(--good); } .no { color: var(--bad); }
+  .wrap { overflow-x: auto; }
+  .day { display: flex; gap: 4px; align-items: center; }
+  .day input { width: auto; }
+  table.bots tfoot td { font-weight: 600; border-top: 2px solid var(--line); border-bottom: 0; }
+  ol.steps { margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.7; }
+  code { background: var(--bg2); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; font-size: 12px; }
+  pre.code { font: 12px/1.5 ui-monospace, Consolas, monospace; background: var(--bg2); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 10px; overflow: auto; margin: 8px 0 0; }
+  .xfer { background: none; border: 1px solid rgba(124,108,255,.5); color: inherit; border-radius: 8px; padding: 3px 9px; cursor: pointer; font: inherit; }
+  .xfer:hover { background: rgba(124,108,255,.18); }
+  .xbox { padding: 8px 4px 12px; }
+  .xsum { margin-bottom: 8px; }
+  .chip { display: inline-block; padding: 2px 9px; border-radius: 999px; background: rgba(124,108,255,.18); margin: 2px; }
+  .xt { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .xt th, .xt td { text-align: left; padding: 5px 8px; border-bottom: 1px solid rgba(255,255,255,.07); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Voice Agent</h1>
+  <nav><a href="/dashboard">Dashboard</a><a href="/reports">Reports</a><a href="/talk">Talk to agent</a><a href="/flow">Call flow</a><a href="/dialer">Dialer</a><a href="/bots" class="on">Bots</a><a href="/record-voice">Record voice</a><a href="/users">Users</a><a href="/" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>location.href='/');return false">Log out</a></nav>
+  <div class="status" id="status">…</div>
+</header>
+<main>
+  <div class="panel">
+    <div class="head"><h2>Bots (remote agents)</h2><span class="hint" id="def"></span>
+      <div class="day"><button class="mini" id="prevDay" title="Previous day">◀</button>
+        <input type="date" id="day" aria-label="Day">
+        <button class="mini" id="nextDay" title="Next day">▶</button>
+        <button class="mini" id="today">Today</button></div>
+      <button class="mini" id="reload">↻ Refresh</button></div>
+    <p class="hint" style="margin:0 0 10px">Each bot is a ViciDial remote agent. Pick a voice per bot; “Default” uses the main voice from the Call flow page. The bot introduces itself with its voice's name (or the name you type). Changes apply from the bot's next call.</p>
+    <div class="wrap"><table class="bots">
+      <thead><tr><th>Bot</th><th>Name</th><th>Voice</th><th class="num">Calls</th><th class="num" title="The customer said something">Talked</th>
+        <th class="num">Transfers</th><th class="num" title="Transfers ÷ calls">Rate</th><th class="num" title="Hung up because nobody was on the line">No one</th>
+        <th class="num" title="Average call length">Avg</th><th>Last call</th><th></th></tr></thead>
+      <tbody id="rows"><tr><td colspan="11" class="hint">Loading…</td></tr></tbody>
+      <tfoot id="tot"></tfoot>
+    </table></div>
+    <div class="add">
+      <input id="newId" placeholder="Bot ID, e.g. 15001" inputmode="numeric">
+      <button class="mini primary" id="addBtn">+ Add bot</button>
+      <span class="msgline" id="msg"></span>
+    </div>
+  </div>
+
+  <div class="panel" style="margin-top:14px">
+    <h2>How a call finds its bot</h2>
+    <ol class="steps">
+      <li>In ViciDial, give each bot its own remote-agent entry with <b>1 line</b>, and set its <b>External Extension</b> to <code>3333</code> followed by its ID, e.g. <code>333315001</code>.</li>
+      <li>The carrier dialplan sends that ID to this server in an <code>X-Agent</code> header:</li>
+    </ol>
+<pre class="code">exten => _3333X.,1,AGI(agi-set_variables.agi,)
+same => n,SIPAddHeader(X-Campaign: ${campaign_id})
+same => n,SIPAddHeader(X-Lead: ${lead_id})
+same => n,SIPAddHeader(X-Agent: ${EXTEN:4})
+same => n,Set(CALLERID(num)=${phone_number})
+same => n,Dial(SIP/atlasbot/12629993955,,To)
+same => n,Hangup()</pre>
+    <p class="hint">Bots that still dial plain <code>3333</code> keep working with the default voice.</p>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const pretty = n => n.replace(/^\w\w_\w\w-/, "").replace(/-(x_low|low|medium|high)$/, "");
+let data = null, audio = null;
+const xOpen = new Set();                       // bots whose transfer list is showing
+function xferRow(b) {
+  const list = (b.xfers || []).slice().sort((x, y) => y.time.localeCompare(x.time));
+  const by = {};
+  for (const x of list) { const k = x.closer || "not found yet"; by[k] = (by[k] || 0) + 1; }
+  const sum = Object.entries(by).sort((a, c) => c[1] - a[1]).map(([k, n]) => `<span class="chip">${esc(k)} · ${n}</span>`).join(" ");
+  return `<tr class="xrow"><td></td><td colspan="10"><div class="xbox"><div class="xsum">Received by: ${sum}</div>
+    <table class="xt"><thead><tr><th>Transferred</th><th>Phone</th><th>Closer (agent)</th><th>Answered</th><th>Status</th></tr></thead><tbody>` +
+    list.map(x => `<tr><td>${esc(x.time.slice(11))}</td><td>${esc(x.phone || "–")}</td>
+      <td><b>${x.closer ? esc(x.closer) : '<span class="hint">looking up… (needs the VICIdial API user on the Dialer page)</span>'}</b></td>
+      <td>${esc(x.closer_time ? x.closer_time.slice(11) : "–")}</td><td>${esc(x.status || "–")}</td></tr>`).join("") +
+    `</tbody></table></div></td></tr>`;
+}
+
+function say(t, cls) { $("msg").className = "msgline " + (cls || ""); $("msg").textContent = t; }
+
+const localDay = (d = new Date()) => new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const pct = (a, b) => b ? (a * 100 / b).toFixed(1) + "%" : "–";
+const secs = s => s ? (s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`) : "–";
+function shiftDay(n) {
+  const d = new Date($("day").value + "T12:00:00"); d.setDate(d.getDate() + n);
+  $("day").value = localDay(d); load();
+}
+async function load() {
+  try {
+    const r = await fetch("/api/bots?day=" + encodeURIComponent($("day").value || ""));
+    if (r.status === 401) return location.href = "/?login=1&next=/bots";
+    data = await r.json();
+    if (!$("day").value) $("day").value = data.day;       // the server's day (its clock decides "today")
+    $("day").max = data.today;
+    render();
+  } catch (e) { $("rows").innerHTML = `<tr><td colspan="11" class="no">Could not load bots: ${esc(e.message)}</td></tr>`; }
+}
+
+const personOf = v => (data.voices.find(x => x.name === (v || data.default_voice)) || {}).person || pretty(v || data.default_voice);
+function voiceSelect(cur) {
+  return `<select data-f="voice"><option value="">Default (${esc(personOf(""))})</option>` +
+    data.voices.map(v => `<option value="${esc(v.name)}" ${v.name === cur ? "selected" : ""}>${esc(v.person)} · ${esc(v.locale === "en-GB" ? "British" : "American")} ${esc(v.gender.toLowerCase())}</option>`).join("") + `</select>`;
+}
+
+function render() {
+  $("def").textContent = "Default voice: " + personOf("");
+  $("rows").innerHTML = data.bots.length ? data.bots.map(b => `<tr data-id="${esc(b.agent)}">
+      <td class="id">${esc(b.agent)}</td>
+      <td><input data-f="name" value="${esc(b.name)}" placeholder="says: ${esc(personOf(b.voice))}" maxlength="40" title="Name the bot says (“this is …”). Empty = the voice's name."></td>
+      <td>${voiceSelect(b.voice)}</td>
+      <td class="num">${b.calls}</td><td class="num">${b.talked}</td><td class="num">${b.transfers ? `<button class="xfer" data-act="xfers" title="Who received these transfers">${b.transfers} ▾</button>` : 0}</td>
+      <td class="num">${pct(b.transfers, b.calls)}</td><td class="num">${b.noone}</td>
+      <td class="num">${secs(b.calls ? Math.round(b.secs / b.calls) : 0)}</td>
+      <td class="hint">${esc(b.last ? b.last.slice(11) : "–")}</td>
+      <td><div class="acts"><button class="mini" data-act="play" title="Preview voice">▶</button>
+        <button class="mini primary" data-act="save">Save</button>
+        <button class="mini danger" data-act="del" title="Remove">✕</button></div></td></tr>` +
+      (xOpen.has(b.agent) ? xferRow(b) : "")).join("")
+    : `<tr><td colspan="11" class="hint">No bots yet. Add one below, or they appear here after their first call.</td></tr>`;
+  const t = data.bots.reduce((a, b) => { for (const k of ["calls", "talked", "transfers", "noone", "secs"]) a[k] += b[k] || 0; return a; },
+    { calls: 0, talked: 0, transfers: 0, noone: 0, secs: 0 });
+  $("tot").innerHTML = data.bots.length ? `<tr><td colspan="3">All bots · ${esc(data.day)}</td><td class="num">${t.calls}</td>
+    <td class="num">${t.talked}</td><td class="num">${t.transfers}</td><td class="num">${pct(t.transfers, t.calls)}</td>
+    <td class="num">${t.noone}</td><td class="num">${secs(t.calls ? Math.round(t.secs / t.calls) : 0)}</td><td colspan="2"></td></tr>` : "";
+  $("nextDay").disabled = $("day").value >= data.today;
+}
+
+async function save(body) {
+  const r = await fetch("/api/bots", { method: "POST", body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error || r.statusText);
+  await load();                       // keep the chosen day
+}
+
+$("rows").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-act]"); if (!b) return;
+  const tr = b.closest("tr"), id = tr.dataset.id;
+  if (b.dataset.act === "xfers") { xOpen.has(id) ? xOpen.delete(id) : xOpen.add(id); return render(); }
+  const voice = tr.querySelector('[data-f="voice"]').value, name = tr.querySelector('[data-f="name"]').value;
+  try {
+    if (b.dataset.act === "play") {
+      if (audio) audio.pause();
+      audio = new Audio(`/api/voice/preview?voice=${encodeURIComponent(voice || data.default_voice)}&text=${encodeURIComponent(`Hi, this is ${name || personOf(voice)} with the vehicle service department. Do you still have your car?`)}`);
+      return audio.play();
+    }
+    if (b.dataset.act === "del") {
+      if (!confirm(`Remove bot ${id}? It will use the default voice.`)) return;
+      await save({ agent: id, delete: true }); return say(`Bot ${id} removed.`, "ok");
+    }
+    await save({ agent: id, name, voice }); say(`Bot ${id} saved. Its next call uses ${voice ? pretty(voice) : "the default voice"}.`, "ok");
+  } catch (err) { say(err.message, "no"); }
+});
+
+$("addBtn").onclick = async () => {
+  const id = $("newId").value.trim();
+  if (!/^\d{3,10}$/.test(id)) return say("Bot ID: the remote agent's user number, e.g. 15001", "no");
+  try { await save({ agent: id, name: "", voice: "" }); $("newId").value = ""; say(`Bot ${id} added.`, "ok"); }
+  catch (err) { say(err.message, "no"); }
+};
+$("reload").onclick = load;
+$("day").onchange = load;
+$("prevDay").onclick = () => shiftDay(-1);
+$("nextDay").onclick = () => shiftDay(1);
+$("today").onclick = () => { $("day").value = ""; load(); };
+
+fetch("/api/stats").then(r => r.json()).then(s => {
+  const m = s.status?.models; $("status").textContent = m === "ready" ? "● ready" : "● " + (m || "…");
+}).catch(() => {});
+load();
+</script>
+</body>
+</html>

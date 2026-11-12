@@ -1,0 +1,423 @@
+{
+  "name": "Warranty call v2 (short opener + rebuttal)",
+  "start": "offer",
+  "plan": {
+    "years": 5,
+    "miles": "100,000",
+    "parts": "major and minor breakdown coverage",
+    "mileage_limit": 100000
+  },
+  "goodbye": "Thank you so much for your time. Have a great day, goodbye!",
+  "side": {
+    "identify": "This is Amy, calling from the vehicle warranty department.",
+    "ai": "Yes, I'm an automated assistant. I can connect you with a person whenever you like.",
+    "price": "The exact price depends on your vehicle and the plan, so the specialist will go over that with you in a moment.",
+    "repeat": "Sorry, the line cut out for a second.",
+    "what_was_that": "Sorry, what was that?",
+    "confused": "Let me put that more simply.",
+    "bad_time": "I'm sorry if I've caught you at a bad time. Would you like me to call back later, or take your number off our list?",
+    "dnc": "I understand. I'll remove your number from our calling list right away. Sorry for the interruption, and have a good day.",
+    "callback": "No problem at all. We'll call you back at a better time. Have a great day!",
+    "human": "Let me connect you to our warranty specialist.",
+    "no_vehicle": "Thanks for your time anyway. Have a great day!",
+    "lost": "I seem to have lost you. We'll try again another time. Goodbye!",
+    "thanks": "Thank you.",
+    "okay": "Okay.",
+    "no_problem": "No problem.",
+    "thats_fine": "That's fine.",
+    "another": "Great, let's look at that one.",
+    "resume": "Anyway,"
+  },
+  "nodes": {
+    "offer": {
+      "type": "ask",
+      "text": "Hi, this is Amy with the vehicle service department. Quick question, do you still have your car?",
+      "simple": "Do you have a car or a truck?",
+      "reask": "Do you still have a car or truck?",
+      "x": -243,
+      "y": 111,
+      "routes": [
+        {
+          "when": "answer",
+          "to": "finish",
+          "answers": [
+            "I don't have a car",
+            "I don't have a vehicle",
+            "I don't own",
+            "I sold it",
+            "no car",
+            "no vehicle",
+            "don't drive",
+            "I don't drive",
+            "got rid of",
+            "don't have one",
+            "totaled",
+            "no longer have"
+          ]
+        },
+        {
+          "when": "answer",
+          "to": "rebuttal",
+          "answers": [
+            "not interested",
+            "don't want",
+            "don't need",
+            "no thanks",
+            "no thank you",
+            "not buying",
+            "don't want it",
+            "I'm good",
+            "we're good",
+            "not right now"
+          ]
+        },
+        {
+          "when": "answer",
+          "to": "transfer",
+          "answers": [
+            "I own a vehicle",
+            "I have a car",
+            "I have a truck",
+            "I do",
+            "I have one",
+            "of course",
+            "I still have",
+            "still have it",
+            "I drive",
+            "yes I do",
+            "yeah I do",
+            "I got a car",
+            "I got one",
+            "I have two"
+          ]
+        },
+        {
+          "when": "yes",
+          "to": "transfer"
+        },
+        {
+          "when": "no",
+          "to": "finish"
+        },
+        {
+          "when": "else",
+          "to": "greeting"
+        }
+      ]
+    },
+    "greeting": {
+      "type": "ask",
+      "text": "Hi, can you hear me okay? I'm calling about warranty coverage for your car. Do you still have a car or truck?",
+      "reask": "Do you still have a car or truck?",
+      "max_tries": 1,
+      "x": -182,
+      "y": 418,
+      "routes": [
+        {
+          "when": "answer",
+          "to": "finish",
+          "answers": [
+            "I don't have a car",
+            "I don't have a vehicle",
+            "I don't own",
+            "I sold it",
+            "no car",
+            "no vehicle",
+            "don't drive",
+            "I don't drive",
+            "got rid of",
+            "don't have one",
+            "totaled",
+            "no longer have"
+          ]
+        },
+        {
+          "when": "answer",
+          "to": "rebuttal",
+          "answers": [
+            "not interested",
+            "don't want",
+            "don't need",
+            "no thanks",
+            "no thank you",
+            "not buying",
+            "don't want it",
+            "I'm good",
+            "we're good",
+            "not right now"
+          ]
+        },
+        {
+          "when": "answer",
+          "to": "transfer",
+          "answers": [
+            "I own a vehicle",
+            "I have a car",
+            "I have a truck",
+            "I do",
+            "I have one",
+            "of course",
+            "I still have",
+            "still have it",
+            "I drive",
+            "yes I do",
+            "yeah I do",
+            "I got a car",
+            "I got one",
+            "I have two"
+          ]
+        },
+        {
+          "when": "yes",
+          "to": "transfer"
+        },
+        {
+          "when": "no",
+          "to": "finish"
+        },
+        {
+          "when": "else",
+          "to": "finish"
+        }
+      ]
+    },
+    "question": {
+      "type": "ask",
+      "text": "So, do you still have your car?",
+      "simple": "Do you have a car or a truck?",
+      "max_tries": 1,
+      "x": 215,
+      "y": 466,
+      "routes": [
+        {
+          "when": "answer",
+          "to": "finish",
+          "answers": [
+            "I don't have a car",
+            "I don't have a vehicle",
+            "I don't own",
+            "I sold it",
+            "no car",
+            "no vehicle",
+            "don't drive",
+            "I don't drive",
+            "got rid of",
+            "don't have one",
+            "totaled",
+            "no longer have"
+          ]
+        },
+        {
+          "when": "answer",
+          "to": "rebuttal",
+          "answers": [
+            "not interested",
+            "don't want",
+            "don't need",
+            "no thanks",
+            "no thank you",
+            "not buying",
+            "don't want it",
+            "I'm good",
+            "we're good",
+            "not right now"
+          ]
+        },
+        {
+          "when": "answer",
+          "to": "transfer",
+          "answers": [
+            "I own a vehicle",
+            "I have a car",
+            "I have a truck",
+            "I do",
+            "I have one",
+            "of course",
+            "I still have",
+            "still have it",
+            "I drive",
+            "yes I do",
+            "yeah I do",
+            "I got a car",
+            "I got one",
+            "I have two"
+          ]
+        },
+        {
+          "when": "yes",
+          "to": "transfer"
+        },
+        {
+          "when": "no",
+          "to": "finish"
+        },
+        {
+          "when": "else",
+          "to": "finish"
+        }
+      ]
+    },
+    "transfer": {
+      "type": "end",
+      "text": "Perfect. I'm connecting you now with a licensed specialist for your free quote. It only takes a minute, so please stay on the line.",
+      "outcome": "transferred to specialist",
+      "x": 600,
+      "y": 258,
+      "routes": []
+    },
+    "finish": {
+      "type": "end",
+      "text": "No problem at all. Thanks for your time, have a great day!",
+      "outcome": "no vehicle",
+      "x": 604,
+      "y": 432,
+      "routes": []
+    },
+    "faq": {
+      "type": "trigger",
+      "text": "Customer questions at any point",
+      "x": -243,
+      "y": 700,
+      "routes": [
+        {
+          "when": "match",
+          "match": "what (does|do|will) (it|this|that|the (plan|warranty)) cover|what('s| is) covered|cover (what|everything)|what kind of (coverage|warranty)",
+          "say": "It covers the major and minor breakdowns on your vehicle, like the engine, transmission, and electrical parts.",
+          "to": "question"
+        },
+        {
+          "when": "match",
+          "match": "how long (is|does|will)|how many (years|miles)|for how long",
+          "say": "The plan can run up to {years} years or {miles} miles, and the specialist will tailor it to your vehicle.",
+          "to": "question"
+        },
+        {
+          "when": "match",
+          "match": "(are you|is this) (from |with )?(the )?(dealer|dealership|manufacturer|ford|toyota|honda|chevy|gm)|my dealer",
+          "say": "We're an independent vehicle warranty provider, not the dealership or the manufacturer.",
+          "to": "question"
+        },
+        {
+          "when": "match",
+          "match": "which (car|vehicle)|what (car|vehicle) (do|did)|what (car|vehicle) (is|are) you|what kind of car do i",
+          "say": "I don't have the full details in front of me, and the specialist will confirm the vehicle with you.",
+          "to": "question"
+        },
+        {
+          "when": "match",
+          "match": "(is|are) (the )?quote(s)? free|cost (anything|me anything) (to|for)|any obligation|do i have to (buy|pay|sign)",
+          "say": "The quote is completely free, and there's no obligation at all.",
+          "to": "question"
+        },
+        {
+          "when": "match",
+          "match": "deductible|monthly payment|payment plan|down payment",
+          "say": "The specialist will go over the deductible and payment options with you, and there are flexible plans.",
+          "to": "question"
+        },
+        {
+          "when": "match",
+          "match": "cancel|refund|money back",
+          "say": "Yes, the specialist can explain the cancellation terms before you decide anything.",
+          "to": "question"
+        },
+        {
+          "when": "match",
+          "match": "(send|mail|email|text) (me )?(the |some )?(info|information|details|something|it)|in writing|website",
+          "say": "Of course. The specialist can send you all the details in writing once they have your information.",
+          "to": "question"
+        },
+        {
+          "when": "match",
+          "match": "how long (will|does) (this|the call) take|how much time|i('m| am) in a hurry",
+          "say": "It only takes a couple of minutes.",
+          "to": "question"
+        },
+        {
+          "when": "match",
+          "match": "is this (legit|real|legal)|are you (legit|real)|is this a real",
+          "say": "Yes, this is a legitimate call about vehicle warranty coverage, and you're under no obligation.",
+          "to": "question"
+        },
+        {
+          "when": "match",
+          "match": "(already|still) (have|got) (a |an )?(warranty|coverage)|(my|the) warranty (is|isn't|still)|under warranty",
+          "say": "That's fine. Many of our customers add this to extend their protection, and the specialist can compare it with what you have.",
+          "to": "transfer"
+        },
+        {
+          "when": "match",
+          "match": "\\b(lease|leased|leasing|financed|financing)\\b",
+          "say": "That's fine, leased and financed vehicles can qualify too.",
+          "to": "transfer"
+        },
+        {
+          "when": "match",
+          "match": "(old|older|high mileage|lot of miles|too many miles)|does (it|my car) qualify|am i eligible",
+          "say": "Most vehicles qualify, and the specialist will check the eligibility for yours.",
+          "to": "transfer"
+        }
+      ]
+    },
+    "rebuttal": {
+      "type": "ask",
+      "text": "I understand. It's just a free quote, no obligation, and most drivers end up paying less than they expect for repairs. You do still drive a car, right?",
+      "reask": "You do still drive a car, right?",
+      "max_tries": 1,
+      "x": 215,
+      "y": 250,
+      "routes": [
+        {
+          "when": "answer",
+          "to": "finish",
+          "answers": [
+            "I don't have a car",
+            "I don't have a vehicle",
+            "I don't own",
+            "I sold it",
+            "no car",
+            "no vehicle",
+            "don't drive",
+            "I don't drive",
+            "got rid of",
+            "don't have one",
+            "totaled",
+            "no longer have"
+          ]
+        },
+        {
+          "when": "answer",
+          "to": "transfer",
+          "answers": [
+            "I own a vehicle",
+            "I have a car",
+            "I have a truck",
+            "I do",
+            "I have one",
+            "of course",
+            "I still have",
+            "still have it",
+            "I drive",
+            "yes I do",
+            "yeah I do",
+            "I got a car",
+            "I got one",
+            "I have two"
+          ]
+        },
+        {
+          "when": "yes",
+          "to": "transfer"
+        },
+        {
+          "when": "no",
+          "to": "finish"
+        },
+        {
+          "when": "else",
+          "to": "finish"
+        }
+      ]
+    }
+  }
+}

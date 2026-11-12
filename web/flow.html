@@ -76,7 +76,7 @@
 <body>
 <header>
   <h1>Voice Agent</h1>
-  <nav><a href="/">Dashboard</a><a href="/talk">Talk to agent</a><a href="/flow" class="on">Call flow</a></nav>
+  <nav><a href="/dashboard">Dashboard</a><a href="/reports">Reports</a><a href="/talk">Talk to agent</a><a href="/flow" class="on">Call flow</a><a href="/dialer">Dialer</a><a href="/bots">Bots</a><a href="/users">Users</a><a href="/" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>location.href='/');return false">Log out</a></nav>
   <div class="status" id="status">Call flow builder</div>
 </header>
 <div class="wrap">
@@ -104,7 +104,7 @@
 <script>
 const TYPE_COLOR = { ask: "var(--accent)", say: "var(--accent2)", branch: "var(--warn)", end: "var(--good)", trigger: "#ff5fa2" };
 const COND_COLOR = { yes: "#3ddc97", no: "#ff6b81", else: "#8b90a7", any: "#9aa3c7", dont_know: "#ffb547", number: "#4fc3ff",
-  zip: "#4fc3ff", less: "#b18cff", more: "#ff9ff3", negative: "#ff6b81", positive: "#3ddc97", mood: "#ffb547", answer: "#00d4b8", match: "#7c5cff", data: "#ffd166" };
+  zip: "#4fc3ff", less: "#b18cff", more: "#ff9ff3", negative: "#ff6b81", positive: "#3ddc97", mood: "#ffb547", answer: "#00d4b8", match: "#7c5cff", data: "#ffd166", interrupted: "#ff9f43" };
 const COND_HELP = {
   yes: "Customer agrees (yes, yeah, correct, sure…)", no: "Customer says no", dont_know: "Not sure / don't know",
   number: "Says a number; \"85k\" → 85,000. Saved as a number", zip: "Says 5+ digits (ZIP code)",
@@ -112,7 +112,8 @@ const COND_HELP = {
   negative: "Sounds unhappy (words or voice mood)", positive: "Doesn't sound unhappy",
   mood: "Voice mood from the trained model",
   answer: "Customer says one of these answers (whole words, any capitals). One answer per line", match: "Words match a pattern (regular expression, e.g. lease|leased)",
-  data: "Compare a value saved earlier in the call", any: "Always (anything the customer says)",
+  data: "Compare a value saved earlier in the call",
+  interrupted: "Customer cut in before the agent finished this node's text (put it above the other routes to catch it first)", any: "Always (anything the customer says)",
   else: "Nothing above matched after the node's retries are used up" };
 const OUTCOMES = ["transferred to specialist", "asked for a person", "no vehicle", "call back later", "not interested", "ended"];
 const MOODS = ["neutral", "satisfied", "frustrated", "anxious", "confused"];
@@ -176,7 +177,7 @@ function render() {
     const text = n.type === "branch" ? "<i>silent: picks a route from saved data</i>"
       : n.type === "trigger" ? "<i>⚡ listens at every step: if the customer says an answer below, the call jumps there</i>" : esc(n.text || "…");
     el.innerHTML = `<div class="in"></div><div class="hd"><span class="t">${n.type || "ask"}</span>${esc(id)}${[...recs].some(k => k === id || k.startsWith(id + "_")) ? '<span class="mic" title="has your recordings">🎙</span>' : ""}${flow.start === id ? '<span class="start">▶ START</span>' : ""}</div>
-      <div class="tx">${text}${n.type === "end" ? `<br><b>→ ${esc(n.outcome || "ended")}</b>` : ""}${n.save_as ? `<br><b>saves: ${esc(n.save_as)}</b>` : ""}</div>` +
+      <div class="tx">${text}${n.type === "end" ? `<br><b>→ ${esc(n.outcome || "ended")}</b>` : ""}${n.save_as ? `<br><b>saves: ${esc(n.save_as)}</b>` : ""}${n.interrupt === false ? "<br><b>🔒 can't interrupt</b>" : ""}</div>` +
       (n.routes || []).map((r, i) => `<div class="rt" data-i="${i}" style="--c:${COND_COLOR[r.when] || "#888"}"><span class="w">${esc(label(r))}</span><span class="to">→ ${esc(r.to || "?")}</span><span class="port" data-i="${i}"></span></div>`).join("") +
       (n.type === "end" ? "" : `<div class="rt add" data-i="new">drag to link<span class="port new" data-i="new"></span></div>`);
     layer.appendChild(el);
@@ -340,6 +341,9 @@ function side() {
     ${typ === "ask" ? field("Simpler wording (used when the customer sounds confused or must repeat)", ta("n.simple", n.simple, 2)) + (n.simple ? recUi(sel + "_simple", n.simple) : "")
       + field("Short re-ask (after answering a side question)", ta("n.reask", n.reask, 2)) + (n.reask ? recUi(sel + "_reask", n.reask) : "")
       + `<div class="row2">${field("Save answer as", inp("n.save_as", n.save_as, 'placeholder="e.g. mileage"'))}${field("Retries before \"else\"", inp("n.max_tries", n.max_tries ?? 2, 'type="number" min="0" max="5"'))}</div>` : ""}
+    ${typ === "branch" || typ === "trigger" ? "" : field("Caller can interrupt", selectHtml("n.interrupt", n.interrupt === false ? "no" : "yes",
+      [["yes", "Yes — the agent stops and listens when talked over"], ["no", "No — always played to the end"]]),
+      "Use “No” for lines that must be heard in full, like a disclosure. Goodbyes are never interrupted.")}
     ${typ === "end" ? field("Outcome", `<input data-p="n.outcome" list="outs" value="${esc(n.outcome || "")}"><datalist id="outs">${[...new Set([...meta.transfer_outcomes, ...OUTCOMES])].map(o => `<option value="${esc(o)}">`).join("")}</datalist>`,
       meta.transfer_outcomes.includes(n.outcome) ? "✔ This outcome transfers the caller to a VICIdial live agent." : "Hangs up after speaking.") : ""}
     <div style="display:flex;gap:6px;margin:4px 0 6px">${flow.start === sel ? '<span class="pill" style="--c:var(--good)">start node</span>' : '<button class="mini" id="mkStart">Make start</button>'}
@@ -391,7 +395,8 @@ function set(path, inpEl, v) {
   if (kind === "plan") return flow.plan[a] = /^\d+$/.test(v) ? +v : v;
   if (kind === "side") return flow.side[a] = v;
   const n = flow.nodes[sel];
-  if (kind === "n") { if (a === "max_tries") n[a] = Math.max(0, +v || 0); else if (v === "" && a !== "text") delete n[a]; else n[a] = v;
+  if (kind === "n") { if (a === "interrupt") { if (v === "no") n.interrupt = false; else delete n.interrupt; return; }
+    if (a === "max_tries") n[a] = Math.max(0, +v || 0); else if (v === "" && a !== "text") delete n[a]; else n[a] = v;
     if (a === "type" && v === "end") n.routes = []; return; }
   if (kind === "r") { const r = n.routes[+a];
     if (inpEl.dataset.list) { r.answers = v.split("\n").map(x => x.trim()).filter(Boolean); return; }
@@ -463,11 +468,11 @@ function voiceBox() {
   v.voices.forEach(x => (groups[x.locale] = groups[x.locale] || []).push(x));
   return `<div class="voicebox">
     ${field("Text-to-speech voice", `<select id="vSel">${Object.entries(groups).map(([loc, vs]) => `<optgroup label="${esc(loc)}">${vs.map(x =>
-      `<option value="${esc(x.name)}" ${x.name === v.voice ? "selected" : ""}>${esc(x.name.replace(/^\w\w-\w\w-/, "").replace(/Neural$/, ""))} · ${esc(x.gender)}</option>`).join("")}</optgroup>`).join("")}</select>`)}
+      `<option value="${esc(x.name)}" ${x.name === v.voice ? "selected" : ""}>${esc(x.name.replace(/^\w\w_\w\w-/, "").replace(/-(low|medium|high|x_low)$/, ""))} · ${esc(x.gender)}</option>`).join("")}</optgroup>`).join("")}</select>`)}
     ${field(`Speed <b id="vRateTxt">${rate >= 0 ? "+" : ""}${rate}%</b>`, `<input id="vRate" type="range" min="-40" max="40" step="5" value="${rate}">`)}
     ${field("Preview sentence", `<input id="vText" value="Hi, this is a test of my voice. How are you doing today?">`)}
     <div style="display:flex;gap:6px"><button class="mini" id="vPlay">▶ Preview</button><button class="mini primary" id="vUse">Use this voice</button></div>
-    <p class="hint" style="margin:8px 0 0">${v.engine !== "edge" ? `⚠ config.yaml uses the <code>${esc(v.engine)}</code> engine; these voices need <code>tts.engine: edge</code>. ` : ""}Lines you record below (🎙) play your recording instead of this voice.</p></div>`;
+    <p class="hint" style="margin:8px 0 0">Piper voices run on this server (no internet needed). Lines you record below (🎙) play your recording instead of this voice.</p></div>`;
 }
 function bindVoice() {
   if (!voiceInfo) return;

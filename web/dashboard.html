@@ -30,6 +30,20 @@
   .meta { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
   .meta span { font-size: 12px; padding: 3px 10px; border-radius: 99px; background: var(--bg2); border: 1px solid var(--line); color: var(--muted); }
   .meta b { color: var(--ink); font-weight: 500; }
+  .mini { padding: 4px 9px; font-size: 12px; }
+  .dhead { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
+  .dhead h2 { margin: 0; flex: 1; }
+  .rec { display: flex; gap: 6px; align-items: center; margin-bottom: 12px; }
+  .rec audio { flex: 1; min-width: 0; height: 34px; filter: invert(.88) hue-rotate(200deg); opacity: .85; }
+  .rec a { text-decoration: none; }
+  .ed label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+  .ed input, .ed textarea { width: 100%; box-sizing: border-box; }
+  .ed textarea, .msg textarea { font: inherit; color: inherit; background: var(--bg2); border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 8px; resize: vertical; width: 100%; box-sizing: border-box; }
+  .msg textarea { margin-top: 2px; }
+  .edited { font-size: 11px; color: var(--warn); cursor: help; }
+  .acts { white-space: nowrap; text-align: right; }
+  .acts button { padding: 2px 7px; font-size: 12px; }
   .tip { position: fixed; pointer-events: none; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px;
     padding: 6px 10px; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.4); display: none; z-index: 20; }
 </style>
@@ -37,7 +51,7 @@
 <body>
 <header>
   <h1>Voice Agent</h1>
-  <nav><a href="/" class="on">Dashboard</a><a href="/talk">Talk to agent</a><a href="/flow">Call flow</a></nav>
+  <nav><a href="/dashboard" class="on">Dashboard</a><a href="/reports">Reports</a><a href="/talk">Talk to agent</a><a href="/flow">Call flow</a><a href="/dialer">Dialer</a><a href="/bots">Bots</a><a href="/users">Users</a><a href="/" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>location.href='/');return false">Log out</a></nav>
   <div class="status" id="status">…</div>
 </header>
 <main>
@@ -61,7 +75,7 @@
       <div class="panel" style="margin-bottom:16px">
         <h2>Calls</h2>
         <div class="scroll"><table>
-          <thead><tr><th>Started</th><th>Turns</th><th>Mood path</th><th>Last mood</th><th>Outcome</th></tr></thead>
+          <thead><tr><th>Started</th><th>Turns</th><th>Mood path</th><th>Last mood</th><th>Outcome</th><th></th></tr></thead>
           <tbody id="calls"></tbody>
         </table></div>
       </div>
@@ -73,6 +87,8 @@
     <aside class="panel side">
       <h2>Live calls <span class="badge" id="liveCount">0</span></h2>
       <div id="live" style="margin-bottom:14px"></div>
+      <h2>VICIdial agents <span class="badge" id="viciCount">0</span> <span class="muted" id="viciTime" style="font-weight:400;font-size:11px"></span></h2>
+      <div id="vici" style="margin-bottom:14px;max-height:260px;overflow-y:auto"></div>
       <div class="cta"><p><b>Talk to the agent</b><br><span class="muted">Start a live test call in your browser.</span></p>
         <a href="/talk"><button class="primary">Start →</button></a></div>
       <div class="body" id="detail"><div class="empty">Select a call to read its transcript and play the recordings.</div></div>
@@ -150,6 +166,29 @@ async function matrix(calls) {
   $("matrix").innerHTML = `<svg width="${W}" height="${H}">${s}</svg>`;
 }
 
+const VICI_COLOR = { INCALL: "good", QUEUE: "good", READY: "accent2", CLOSER: "accent2", PAUSED: "warn", DISPO: "warn", DEAD: "bad" };
+async function vici() {
+  let v;
+  try { v = await fetch("/api/vici/agents").then(r => r.json()); } catch { return; }
+  const a = v.agents || [];
+  $("viciCount").textContent = a.length;
+  $("viciTime").textContent = v.time ? "· " + v.time : "";
+  if (!v.ok || !a.length) {
+    $("vici").innerHTML = `<div class="muted" style="font-size:13px">${esc(v.error || "No agents logged in.")}
+      ${v.ok ? "" : ' <a href="/dialer">Dialer settings →</a>'}</div>`;
+    return;
+  }
+  const g = (x, ...k) => { for (const n of k) if (x[n]) return x[n]; return ""; };
+  $("vici").innerHTML = `<table><tr><th>User</th><th>Status</th><th>Campaign</th><th>Calls</th></tr>` + a.map(x => {
+    const st = g(x, "status").toUpperCase(), c = VICI_COLOR[st] || "muted";
+    const name = g(x, "full_name", "name"), user = g(x, "user", "user_id");
+    return `<tr><td title="${esc(name)}">${esc(user)}${name && name !== user ? ` <span class="muted" style="font-size:11px">${esc(name)}</span>` : ""}</td>
+      <td><span class="pill" style="--c:var(--${c})">${esc(st || "–")}</span></td>
+      <td>${esc(g(x, "campaign_id", "campaign"))}</td><td>${esc(g(x, "calls_today", "calls"))}</td></tr>`;
+  }).join("") + "</table>";
+}
+vici(); setInterval(vici, 5000);
+
 async function load() {
   const [s, calls, leads] = await Promise.all(["/api/stats", "/api/calls", "/api/leads"]
     .map(u => fetch(u).then(r => r.json())));
@@ -177,9 +216,13 @@ async function load() {
     <tr class="click ${c.call_id === selected ? "sel" : ""}" data-id="${c.call_id}">
       <td>${when(c.call_id)}</td><td>${c.customer_turns}</td>
       <td>${c.moods.map(m => `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:3px;background:${moodVar(m)}" title="${esc(m)}"></span>`).join("")}</td>
-      <td>${moodPill(c.last_mood)}</td><td>${esc(c.outcome)}</td></tr>`).join("")
-    : `<tr><td colspan="5" class="empty">No calls yet. <a href="/talk">Start one</a>.</td></tr>`;
+      <td>${moodPill(c.last_mood)}</td><td>${esc(c.outcome)}${c.edited ? ' <span class="edited" title="Edited on the dashboard">✎</span>' : ""}</td>
+      <td class="acts">${c.has_audio ? `<button data-play="${c.call_id}" title="Play the recording">▶</button>` : ""}
+        <button class="danger" data-del="${c.call_id}" title="Delete this call">🗑</button></td></tr>`).join("")
+    : `<tr><td colspan="6" class="empty">No calls yet. <a href="/talk">Start one</a>.</td></tr>`;
   document.querySelectorAll("#calls tr.click").forEach(tr => tr.onclick = () => show(tr.dataset.id));
+  document.querySelectorAll("#calls [data-play]").forEach(b => b.onclick = e => { e.stopPropagation(); show(b.dataset.play, true); });
+  document.querySelectorAll("#calls [data-del]").forEach(b => b.onclick = e => { e.stopPropagation(); delCall(b.dataset.del); });
 
   if (leads.length) {
     const cols = Object.keys(leads[0]);
@@ -188,19 +231,104 @@ async function load() {
   } else $("leads").innerHTML = `<tr><td class="empty">No leads yet.</td></tr>`;
 }
 
-async function show(id) {
+const OUTCOMES = ["transferred to specialist", "asked for a person", "no vehicle", "call back later",
+  "not interested", "do not call", "no response", "hung up / stopped", "ended"];
+let current = null;          // the call shown in the side panel
+
+async function post(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+async function show(id, play = false) {
   selected = id;
   document.querySelectorAll("#calls tr.click").forEach(tr => tr.classList.toggle("sel", tr.dataset.id === id));
-  const c = await fetch(`/api/calls/${id}`).then(r => r.json());
-  $("detail").innerHTML = `<h2>Call ${when(id)}</h2>
+  current = await fetch(`/api/calls/${id}`).then(r => r.json());
+  view();
+  closerInfo(id);
+  if (play && $("full")) $("full").play().catch(() => {});
+  if (innerWidth <= 1100) $("detail").scrollIntoView({ behavior: "smooth" });
+}
+
+async function closerInfo(id, refresh = false) {
+  if (!$("closerBox")) return;
+  let c;
+  try { c = await fetch(`/api/calls/${id}/closer${refresh ? "?refresh=1" : ""}`).then(r => r.json()); } catch { return; }
+  if (selected !== id || !$("closerBox")) return;
+  $("closerBox").innerHTML = c.user
+    ? `⇄ Transferred to: <b>${esc(c.user)}</b>${c.status ? ` · disposition <b>${esc(c.status)}</b>` : ""}${c.in_group ? ` · ${esc(c.in_group)}` : ""}${c.time ? ` <span class="muted">at ${esc(c.time.slice(11))}</span>` : ""}`
+    : `⇄ Transferred to: <span class="muted">${esc(c.raw || c.error || "unknown")}</span> <button class="mini" id="closerRe">↻</button>`;
+  if ($("closerRe")) $("closerRe").onclick = () => { $("closerBox").innerHTML = "⇄ checking…"; closerInfo(id, true); };
+}
+
+function view() {
+  const c = current, id = c.call_id, rec = `/api/calls/${id}/recording.wav`;
+  $("detail").innerHTML = `<div class="dhead"><h2>Call ${when(id)}</h2>
+      <button class="mini" id="editBtn">✎ Edit</button><button class="mini danger" id="delBtn">🗑 Delete</button></div>
+    ${c.has_audio ? `<div class="rec"><audio id="full" controls preload="none" src="${rec}"></audio>
+      <a href="${rec}" download="${id}.wav" title="Download the recording"><button class="mini">⬇</button></a></div>`
+      : '<div class="muted" style="font-size:13px;margin-bottom:12px">No recordings saved for this call.</div>'}
+    <div class="meta"><span>Outcome: <b>${esc(c.outcome || "–")}</b></span>
+      ${c.outcome !== c.original_outcome ? `<span>was: ${esc(c.original_outcome || "–")}</span>` : ""}
+      ${c.edited ? '<span class="edited">✎ edited</span>' : ""}</div>
+    ${/transferred|asked for a person/.test(c.outcome || "") ? `<div class="summary" id="closerBox">⇄ Transferred to: <span class="muted">checking VICIdial…</span></div>` : ""}
+    ${c.note ? `<div class="summary">📝 ${esc(c.note)}</div>` : ""}
     ${c.summary ? `<div class="summary">${esc(c.summary)}</div>` : ""}
     ${c.turns.map(t => `<div class="msg ${t.role}">
       <div class="who">${t.role === "agent" ? "Agent" : "Customer"} ${moodPill(t.state)}
-        ${t.confidence != null && t.role === "customer" ? `<span>${Math.round(t.confidence * 100)}%</span>` : ""}</div>
+        ${t.confidence != null && t.role === "customer" ? `<span>${Math.round(t.confidence * 100)}%</span>` : ""}
+        ${t.original_text !== undefined ? `<span class="edited" title="Originally: ${esc(t.original_text || "(silence)")}">✎ edited</span>` : ""}</div>
       ${esc(t.text) || '<span class="muted">(silence)</span>'}
       ${t.audio ? `<audio controls preload="none" src="/api/calls/${id}/${encodeURIComponent(t.audio)}"></audio>` : ""}
     </div>`).join("") || '<div class="empty">Empty call.</div>'}`;
-  if (innerWidth <= 1100) $("detail").scrollIntoView({ behavior: "smooth" });
+  $("editBtn").onclick = edit;
+  $("delBtn").onclick = () => delCall(id);
+}
+
+function edit() {
+  const c = current;
+  $("detail").innerHTML = `<div class="dhead"><h2>Edit call ${when(c.call_id)}</h2></div>
+    <div class="ed">
+      <label>Outcome</label><input id="eOutcome" list="outs" value="${esc(c.outcome)}" placeholder="${esc(c.original_outcome)}">
+      <datalist id="outs">${OUTCOMES.map(o => `<option value="${esc(o)}">`).join("")}</datalist>
+      <label>Note</label><textarea id="eNote" rows="3" placeholder="e.g. customer asked for a callback on Friday">${esc(c.note)}</textarea>
+      <label>Transcript <span class="muted">(fix what was misheard; the original stays saved)</span></label>
+    </div>
+    ${c.turns.map(t => `<div class="msg ${t.role}"><div class="who">${t.role === "agent" ? "Agent" : "Customer"}
+        ${t.original_text !== undefined ? `<a href="#" data-restore="${t.turn}" title="Originally: ${esc(t.original_text)}">restore original</a>` : ""}</div>
+      <textarea rows="2" data-n="${t.turn}">${esc(t.text)}</textarea></div>`).join("")}
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="primary" id="saveBtn">Save</button><button id="cancelBtn">Cancel</button></div>`;
+  const restore = new Set();
+  $("detail").querySelectorAll("[data-restore]").forEach(a => a.onclick = e => {
+    e.preventDefault(); const n = a.dataset.restore, t = c.turns.find(x => String(x.turn) === n);
+    $("detail").querySelector(`textarea[data-n="${n}"]`).value = t.original_text; restore.add(n); a.remove(); });
+  $("cancelBtn").onclick = view;
+  $("saveBtn").onclick = async () => {
+    const text = {};
+    $("detail").querySelectorAll("textarea[data-n]").forEach(ta => {
+      const n = ta.dataset.n, t = c.turns.find(x => String(x.turn) === n);
+      if (restore.has(n) && ta.value === t.original_text) return;
+      if (ta.value !== (t.text || "")) text[n] = ta.value;
+    });
+    const outcome = $("eOutcome").value.trim();
+    try {
+      current = await post(`/api/calls/${c.call_id}/edit`, { text, restore: [...restore], note: $("eNote").value,
+        outcome: outcome === c.original_outcome ? "" : outcome });
+      lastKey = ""; view(); load();
+    } catch (err) { alert("Could not save: " + err.message); }
+  };
+}
+
+async function delCall(id) {
+  if (!confirm(`Delete call ${when(id)} with its transcript and recordings?\n\nThis can't be undone. Leads and do-not-call entries are kept.`)) return;
+  try {
+    await post(`/api/calls/${id}/delete`);
+    if (selected === id) { selected = current = null;
+      $("detail").innerHTML = '<div class="empty">Call deleted. Select another call to read its transcript and play the recordings.</div>'; }
+    lastKey = ""; load();
+  } catch (err) { alert("Could not delete: " + err.message); }
 }
 
 load();

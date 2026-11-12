@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manage Users</title>
+<link rel="stylesheet" href="/app.css">
+<style>
+  .layout { grid-template-columns: minmax(0, 1fr) 340px; align-items: start; }
+  @media (max-width: 1000px) { .layout { grid-template-columns: 1fr; } }
+  .f label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
+  .f label:first-of-type { margin-top: 0; }
+  .f input, .f select { width: 100%; box-sizing: border-box; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 10px; line-height: 1.5; }
+  .msgline { font-size: 12px; margin-top: 10px; min-height: 16px; }
+  .ok { color: var(--good); } .no { color: var(--bad); }
+  td.acts { white-space: nowrap; text-align: right; }
+  td.acts button { padding: 3px 8px; font-size: 12px; margin-left: 4px; }
+  .who b { display: block; } .who span { font-size: 12px; color: var(--muted); }
+  .tag { font-size: 11px; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); background: var(--bg2); }
+  .tag.owner { border-color: var(--accent); } .tag.admin { border-color: var(--accent2); }
+  .tag.off { border-color: var(--bad); color: var(--bad); } .tag.inv { border-color: var(--warn); color: var(--warn); }
+  tr.me td { background: rgba(124,92,255,.06); }
+  select.role { padding: 3px 6px; font-size: 12px; }
+  .roles dt { font-weight: 600; font-size: 13px; margin-top: 8px; }
+  .roles dd { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+  .filters { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+  .filters input { flex: 1; min-width: 160px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Voice Agent</h1>
+  <nav><a href="/dashboard">Dashboard</a><a href="/reports">Reports</a><a href="/talk">Talk to agent</a><a href="/flow">Call flow</a><a href="/dialer">Dialer</a><a href="/bots">Bots</a><a href="/users" class="on">Users</a><a href="/" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>location.href='/');return false">Log out</a></nav>
+  <div class="status" id="status">…</div>
+</header>
+<main>
+  <div class="grid layout">
+    <section class="panel">
+      <h2>Users <span class="badge" id="count">0</span></h2>
+      <div class="filters">
+        <input id="q" placeholder="Search name or email">
+        <select id="froles"><option value="">All roles</option></select>
+        <select id="fstate"><option value="">Any status</option><option value="active">Active</option><option value="invited">Invited</option><option value="disabled">Disabled</option></select>
+      </div>
+      <div class="msgline" id="tableMsg"></div>
+      <div class="scroll"><table id="users"></table></div>
+    </section>
+    <aside>
+      <section class="panel f">
+        <h2>Invite a user</h2>
+        <label for="iemail">Email</label>
+        <input id="iemail" type="email" autocomplete="off" placeholder="name@company.com">
+        <label for="iname">Name (optional)</label>
+        <input id="iname" autocomplete="off">
+        <label for="irole">Role</label>
+        <select id="irole"></select>
+        <button class="primary" id="invite" style="margin-top:14px;width:100%">Send invite</button>
+        <div class="msgline" id="inviteMsg"></div>
+        <div class="hint">They sign up at <b id="site"></b> with this email and choose their own password. No access code is needed for invited emails.</div>
+      </section>
+      <section class="panel" style="margin-top:16px">
+        <h2>Roles</h2>
+        <dl class="roles">
+          <dt>Owner</dt><dd>Everything, including making or removing other owners. There is always at least one.</dd>
+          <dt>Admin</dt><dd>Everything, and manages users (but not owners).</dd>
+          <dt>Member</dt><dd>Uses the dashboard, reports, call flows and dialer setup.</dd>
+          <dt>Viewer</dt><dd>Can look at everything but can't change anything.</dd>
+        </dl>
+      </section>
+    </aside>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const ago = t => { if (!t) return "never"; const s = Date.now() / 1000 - t;
+  return s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} d ago`; };
+let me = null, roles = [], users = [];
+
+async function api(url, body) {
+  const r = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  if (r.status === 401) { location.href = "/?login=1&next=/users"; throw new Error("log in"); }
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+async function load() {
+  const j = await api("/api/admin/users");
+  me = j.me; roles = j.roles; users = j.users;
+  const allowed = roles.filter(r => r !== "owner" || me.role === "owner");
+  $("irole").innerHTML = allowed.map(r => `<option ${r === "member" ? "selected" : ""}>${r}</option>`).join("");
+  if ($("froles").options.length === 1) $("froles").innerHTML += roles.map(r => `<option>${r}</option>`).join("");
+  $("status").textContent = `${me.name} · ${me.role}`;
+  draw();
+}
+
+function draw() {
+  const q = $("q").value.trim().toLowerCase(), fr = $("froles").value, fs = $("fstate").value;
+  const list = users.filter(u => (!q || (u.email + " " + u.name).toLowerCase().includes(q)) && (!fr || u.role === fr)
+    && (!fs || (fs === "invited" ? u.invited : fs === "disabled" ? u.disabled : !u.invited && !u.disabled)));
+  $("count").textContent = users.length;
+  const canTouch = u => me.role === "owner" || u.role !== "owner";
+  $("users").innerHTML = `<tr><th>User</th><th>Role</th><th>Status</th><th>Last login</th><th></th></tr>` + list.map(u => {
+    const self = u.email === me.email, touch = canTouch(u) && !self;
+    const opts = roles.filter(r => r !== "owner" || me.role === "owner" || u.role === "owner");
+    return `<tr class="${self ? "me" : ""}" data-email="${esc(u.email)}">
+      <td class="who"><b>${esc(u.name || "—")}${self ? ' <span class="tag">you</span>' : ""}</b><span>${esc(u.email)}</span></td>
+      <td>${touch ? `<select class="role" data-act="role">${opts.map(r => `<option ${r === u.role ? "selected" : ""}>${r}</option>`).join("")}</select>`
+        : `<span class="tag ${u.role}">${esc(u.role)}</span>`}</td>
+      <td>${u.invited ? '<span class="tag inv">invited</span>' : u.disabled ? '<span class="tag off">disabled</span>' : '<span class="tag">active</span>'}</td>
+      <td>${u.invited ? `<span class="muted" style="font-size:12px">by ${esc(u.invited_by || "—")}</span>` : esc(ago(u.last_login))}</td>
+      <td class="acts">${touch ? `
+        ${u.invited ? "" : `<button data-act="pw" title="Set a new password">🔑</button>
+        <button data-act="out" title="Sign out of all devices">⎋</button>
+        <button data-act="toggle">${u.disabled ? "Enable" : "Disable"}</button>`}
+        <button class="danger" data-act="del" title="${u.invited ? "Cancel invite" : "Remove user"}">🗑</button>` : ""}</td></tr>`;
+  }).join("") + (list.length ? "" : `<tr><td colspan="5" class="empty">No users match.</td></tr>`);
+}
+
+function flash(id, text, ok) { $(id).innerHTML = `<span class="${ok ? "ok" : "no"}">${esc(text)}</span>`; setTimeout(() => $(id).innerHTML = "", 5000); }
+
+$("users").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-act]"); if (!b) return;
+  const email = b.closest("tr").dataset.email, u = users.find(x => x.email === email);
+  let body = { email };
+  if (b.dataset.act === "del") { if (!confirm(`${u.invited ? "Cancel the invite for" : "Remove"} ${email}?`)) return; }
+  else if (b.dataset.act === "toggle") body.disabled = !u.disabled;
+  else if (b.dataset.act === "out") body.sign_out = true;
+  else if (b.dataset.act === "pw") {
+    const p = prompt(`New password for ${email} (at least 8 characters). They'll be signed out everywhere.`);
+    if (!p) return; body.password = p;
+  }
+  try {
+    const j = await api(b.dataset.act === "del" ? "/api/admin/users/delete" : "/api/admin/users/update", body);
+    users = j.users; draw();
+    flash("tableMsg", { del: u.invited ? "Invite cancelled." : "User removed.", toggle: body.disabled ? "User disabled and signed out." : "User enabled.",
+      out: "Signed out of all devices.", pw: "Password changed." }[b.dataset.act], true);
+  } catch (err) { flash("tableMsg", err.message, false); }
+});
+
+$("users").addEventListener("change", async e => {
+  const s = e.target.closest("select[data-act=role]"); if (!s) return;
+  const email = s.closest("tr").dataset.email;
+  try { users = (await api("/api/admin/users/update", { email, role: s.value })).users; draw(); flash("tableMsg", `${email} is now ${s.value}.`, true); }
+  catch (err) { flash("tableMsg", err.message, false); draw(); }
+});
+
+$("invite").onclick = async () => {
+  try {
+    users = (await api("/api/admin/users", { email: $("iemail").value, name: $("iname").value, role: $("irole").value })).users;
+    flash("inviteMsg", `Invited ${$("iemail").value.trim()} as ${$("irole").value}.`, true);
+    $("iemail").value = $("iname").value = ""; draw();
+  } catch (err) { flash("inviteMsg", err.message, false); }
+};
+["q", "froles", "fstate"].forEach(k => $(k).addEventListener("input", draw));
+$("site").textContent = location.origin;
+load().catch(e => { if (e.message !== "log in") $("tableMsg").innerHTML = `<span class="no">${esc(e.message)}</span>`; });
+</script>
+</body>
+</html>

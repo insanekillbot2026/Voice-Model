@@ -5,10 +5,10 @@ listens, replies with its voice on the same line, and hangs up or hands the call
 
 ```
 customer ── carrier ── VICIdial / Asterisk (192.168.18.26)
-                          │  extension 8600 → AudioSocket(uuid, 192.168.18.14:9092)
+                          │  extension 8600 → AudioSocket(uuid, 192.168.18.14:7788)
                           ▼
              AI agent PC (192.168.18.14): python main.py --mode web
-                 port 9092  call audio (AudioSocket)
+                 port 7788  call audio (AudioSocket)
                  port 8000  dashboard + caller info / result for the dialplan
 ```
 
@@ -17,7 +17,7 @@ customer ── carrier ── VICIdial / Asterisk (192.168.18.26)
 1. `config.yaml` → `telephony.enabled: true` (already set).
 2. Allow the two ports through Windows Firewall (PowerShell **as Administrator**):
    ```powershell
-   New-NetFirewallRule -DisplayName "AI agent AudioSocket" -Direction Inbound -Protocol TCP -LocalPort 9092 -RemoteAddress 192.168.18.26 -Action Allow
+   New-NetFirewallRule -DisplayName "AI agent AudioSocket" -Direction Inbound -Protocol TCP -LocalPort 7788 -RemoteAddress 192.168.18.26 -Action Allow
    New-NetFirewallRule -DisplayName "AI agent HTTP" -Direction Inbound -Protocol TCP -LocalPort 8000 -RemoteAddress 192.168.18.26 -Action Allow
    ```
 3. Start the agent and leave it running:
@@ -115,7 +115,7 @@ one live agents log in to, otherwise new calls are routed to the live agents fir
 
 | Problem | Check |
 |---|---|
-| Silence, call drops right away | Firewall port 9092; the agent is running; `asterisk -rvvv` shows the AudioSocket error |
+| Silence, call drops right away | Firewall port 7788; the agent is running; `asterisk -rvvv` shows the AudioSocket error |
 | Agent can't hear the caller | Codec: the call should be ulaw/alaw/slin. Asterisk converts to 8 kHz for AudioSocket |
 | Agent cuts the caller off / waits too long | `audio.end_of_speech_ms` / `energy_factor` in config.yaml |
 | Every call says "unknown call", no caller number | `func_curl` missing or port 8000 blocked. Calls still work, only the caller info is lost |

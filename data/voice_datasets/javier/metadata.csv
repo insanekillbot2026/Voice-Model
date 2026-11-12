@@ -1,0 +1,37 @@
+goodbye|Thank you so much for your time. Have a great day, goodbye!
+offer|Hi, this is Michael. The reason for my call is to let you know that we are offering you extended warranty on your vehicle, which is going to cover all of the major and minor breakdown on your vehicle. So, you do own a vehicle, right?
+offer_simple|Do you own a car or a truck?
+offer_reask|So, you do own a vehicle, right?
+greeting|Hello, can you hear me? Are you still on the line with me?
+greeting_reask|Are you still on the line?
+transfer|Okay, I get it. Let me connect you to our warranty specialist who will provide you with a free quote. Please stay on the line.
+finish|No problem. Thanks for your time, have a good day!
+faq_r0_0|It covers the major and minor breakdowns on your vehicle, like the engine, transmission, and electrical parts.
+faq_r1_0|The plan can run up to 5 years or 100,000 miles, and the specialist will tailor it to your vehicle.
+faq_r2_0|We're an independent vehicle warranty provider, not the dealership or the manufacturer.
+faq_r3_0|I don't have the full details in front of me, and the specialist will confirm the vehicle with you.
+faq_r4_0|The quote is completely free, and there's no obligation at all.
+faq_r5_0|The specialist will go over the deductible and payment options with you, and there are flexible plans.
+faq_r6_0|Yes, the specialist can explain the cancellation terms before you decide anything.
+faq_r7_0|Of course. The specialist can send you all the details in writing once they have your information.
+faq_r8_0|It only takes a couple of minutes.
+faq_r9_0|Yes, this is a legitimate call about vehicle warranty coverage, and you're under no obligation.
+faq_r10_0|That's fine. Many of our customers add this to extend their protection, and the specialist can compare it with what you have.
+faq_r11_0|That's fine, leased and financed vehicles can qualify too.
+faq_r12_0|Most vehicles qualify, and the specialist will check the eligibility for yours.
+identify|This is Michael, calling from the vehicle warranty department.
+ai|Yes, I'm an automated assistant. I can connect you with a person whenever you like.
+price|The exact price depends on your vehicle and the plan, so the specialist will go over that with you in a moment.
+repeat|Sorry, I didn't catch that.
+what_was_that|Sorry, what was that?
+confused|Let me put that more simply.
+bad_time|I'm sorry if I've caught you at a bad time. Would you like me to call back later, or take your number off our list?
+dnc|I understand. I'll remove your number from our calling list right away. Sorry for the interruption, and have a good day.
+callback|No problem at all. We'll call you back at a better time. Have a great day!
+human|Let me connect you to our warranty specialist.
+no_vehicle|Thanks for your time anyway. Have a great day!
+lost|I seem to have lost you. We'll try again another time. Goodbye!
+thanks|Thank you.
+no_problem|No problem.
+thats_fine|That's fine.
+another|Great, let's look at that one.

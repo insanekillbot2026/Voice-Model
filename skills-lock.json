@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "skills": {
+    "tts": {
+      "source": "NoizAI/skills",
+      "sourceType": "github",
+      "skillPath": "skills/tts/SKILL.md",
+      "computedHash": "1d40aa00711c0468cad754d01d63382d6a3ebefdf18132fa45cdef28e1383bc8"
+    }
+  }
+}

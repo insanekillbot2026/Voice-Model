@@ -18,9 +18,16 @@ class CallLog:
     """One folder per call: transcript.txt, transcript.jsonl and (optionally) every turn's audio."""
 
     def __init__(self, logs_dir, save_audio=True):
-        self.call_id = datetime.datetime.now().strftime("call_%Y%m%d_%H%M%S")
-        self.dir = os.path.join(logs_dir, self.call_id)
-        os.makedirs(self.dir, exist_ok=True)
+        base = datetime.datetime.now().strftime("call_%Y%m%d_%H%M%S")
+        os.makedirs(logs_dir, exist_ok=True)
+        for i in range(1, 1000):          # calls starting in the same second get _2, _3 ... (own folder each)
+            self.call_id = base if i == 1 else f"{base}_{i}"
+            self.dir = os.path.join(logs_dir, self.call_id)
+            try:
+                os.makedirs(self.dir)
+                break
+            except FileExistsError:
+                continue
         self.save_audio = save_audio
         self.n = 0
         self.txt = open(os.path.join(self.dir, "transcript.txt"), "w", encoding="utf-8")
@@ -72,9 +79,20 @@ class Conversation:
                           vehicle=self.vehicle, leads_file=l["leads_file"], dnc_file=l["dnc_file"],
                           call_id=call_id)
 
-    def prepare_voice(self):
-        if self.voice:
-            self.voice.prewarm(self.new_script().all_fixed_lines(), background=True)
+    def prepare_voice(self, vehicle=None):
+        """Make the script's lines ahead of time. With `vehicle` (a lead about to be called), only the lines
+        that mention that lead's car, since the rest are already made for the default vehicle."""
+        if not self.voice:
+            return None
+        lines = self.new_script().all_fixed_lines()
+        if vehicle and vehicle != self.vehicle:
+            s = self.new_script()
+            s.vehicle = vehicle
+            default = set(lines)
+            lines = [ln for ln in s.all_fixed_lines() if ln not in default]
+            if not lines:
+                return None
+        return self.voice.prewarm(lines, background=True)
 
     # ---------------- shared turn logic ----------------
     def _apply_call_rules(self, a, history):

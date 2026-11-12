@@ -8,9 +8,12 @@ import glob
 import hashlib
 import os
 import threading
+import time
 
 import numpy as np
 
+PIPER_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models", "piper")
+EDGE_FALLBACK_VOICE = "en-US-JennyNeural"     # used if piper fails, since piper voice names aren't edge voices
 OUT_SR = 24000
 GAP = np.zeros(int(0.12 * OUT_SR), dtype=np.float32)   # short pause between sentences
 AUDIO_EXTS = (".wav", ".mp3", ".flac", ".ogg", ".m4a")
@@ -34,15 +37,27 @@ class Voice:
         self._lock = threading.Lock()
         self._mem = {}
         self._pyttsx3 = None
+        self._piper_voice = None
         self.recorded_sub = ""        # the live flow's own folder inside recorded_dir (set by the web app)
 
     # ---- engines ----
     def _edge(self, text, path):
         import edge_tts
+        voice = self.voice if "Neural" in self.voice else EDGE_FALLBACK_VOICE
 
         async def run():
-            await edge_tts.Communicate(text, self.voice, rate=self.rate).save(path)
+            await edge_tts.Communicate(text, voice, rate=self.rate).save(path)
         asyncio.run(run())
+
+    def _piper(self, text, path):
+        """Runs on this machine: no internet, ~0.06 s per second of speech on 8 cores.
+        voice = a model name in models/piper, e.g. en_US-amy-medium (python -m piper.download_voices NAME)."""
+        import wave
+        from piper import PiperVoice
+        if self._piper_voice is None:
+            self._piper_voice = PiperVoice.load(os.path.join(PIPER_DIR, self.voice + ".onnx"))
+        with wave.open(path, "wb") as wf:
+            self._piper_voice.synthesize_wav(text, wf)
 
     def _gtts(self, text, path):
         from gtts import gTTS
@@ -57,13 +72,13 @@ class Voice:
         self._pyttsx3.runAndWait()
 
     def _generate(self, text, path_base):
-        engines = [self.engine] + [e for e in ("edge", "pyttsx3") if e != self.engine]
+        engines = [self.engine]          # no fallback to Microsoft voices: the voice stays the same on every line
         last = None
         for eng in engines:
-            path = path_base + (".wav" if eng == "pyttsx3" else ".mp3")
+            path = path_base + (".wav" if eng in ("pyttsx3", "piper") else ".mp3")
             tmp = path_base + ".part" + os.path.splitext(path)[1]   # rename when complete: no half-written cache
             try:
-                {"edge": self._edge, "gtts": self._gtts, "pyttsx3": self._offline}[eng](text, tmp)
+                {"edge": self._edge, "gtts": self._gtts, "pyttsx3": self._offline, "piper": self._piper}[eng](text, tmp)
                 if os.path.exists(tmp) and os.path.getsize(tmp) > 0:
                     os.replace(tmp, path)
                     if eng != self.engine:
@@ -123,17 +138,30 @@ class Voice:
         return (np.concatenate(parts) if parts else np.zeros(0, np.float32)), OUT_SR
 
     def prewarm(self, segments, background=True):
+        """Make every line ahead of time (disk cache + memory), so no reply waits for text-to-speech.
+        Returns the thread when run in the background, so start-up can wait for it."""
         def work():
+            t0, failed = time.time(), 0
             for key, text in segments:
-                try:
-                    self.sentence(key, text)
-                except Exception as e:
-                    print(f"[tts] could not prepare '{key}': {e}")
-                    return
+                for attempt in range(3):            # edge sometimes times out: try again before giving up
+                    try:
+                        self.sentence(key, text)
+                        break
+                    except Exception as e:          # one bad line must not stop the rest
+                        if attempt == 2:
+                            failed += 1
+                            print(f"[tts] could not prepare '{key}': {e}")
+                        else:
+                            time.sleep(1 + attempt)
+            if len(segments) > 3:
+                print(f"🔊 {len(segments) - failed} voice lines ready in {time.time() - t0:.1f}s"
+                      + (f" ({failed} failed)" if failed else ""))
         if background:
-            threading.Thread(target=work, daemon=True).start()
-        else:
-            work()
+            th = threading.Thread(target=work, daemon=True)
+            th.start()
+            return th
+        work()
+        return None
 
     def save(self, audio, sr, path):
         import soundfile as sf

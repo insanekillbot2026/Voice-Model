@@ -13,12 +13,15 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 # ---- what the customer's words mean ----
-YES = r"\b(yes|yeah|yep|yup|ya|correct|right|sure|i am|i do|i have|i still|uh-huh|mm-hmm|of course|definitely|absolutely|still do|that's right)\b"
+WHAT_WAS_THAT = "Sorry, what was that?"     # asked when the caller cut in with something the script can't use
+YES = r"\b(yes|yeah|yep|yup|ya|correct|(?<!be )right(?! (back|now|away|there|here|after|later))|sure|i am|i do|i have|i still|uh-huh|mm-hmm|of course|definitely|absolutely|still do|that's right)\b"
 NO = r"\b(no|nope|nah|not anymore|i don't|i do not|i'm not|sold it|traded|don't have|do not have)\b"
 DNC = (r"(not interested|no interest|don't call|do not call|stop calling|remove (me|my number)|take me off|"
        r"put me on.*do not call|unsubscribe|leave me alone|scam|lose my number)")
 WHO = (r"(who is this|who are you|who's calling|who is calling|what company|which company|"
-       r"where are you calling from|how did you get my number|what is this about)")
+       r"who did you say|what('?s| is| was) your name|who('?s| is) this again|"
+       r"where are you calling from|how did you get my number|what is this about|"
+       r"what are you selling|what('?s| is) this( call)?( for| regarding)?\b|what do you want|why are you calling)")
 AI = r"(are you a (robot|bot|machine|computer)|is this a (robot|recording|bot)|are you (human|real|a real person))"
 HUMAN = r"\b(speak|talk|connect|transfer)\b.*\b(person|someone|human|representative|agent|manager|supervisor)\b"
 LATER = r"(busy|call (me )?(back|later)|bad time|not a good time|i'm at work|in a meeting|can't talk)"
@@ -92,8 +95,14 @@ class CallScript:
     def line(self, key):
         return (key, self.fill(self.script["lines"][key]))
 
+    cut_in = False            # this turn's answer came by cutting in on the agent's line
+
     def side(self, key):
         return (key, self.fill(self.script["side"][key]))
+
+    def interruptible(self, stage):
+        """May the caller talk over the agent's line at this step? (flows can switch it off per node)"""
+        return True
 
     def question(self, stage, confused=False):
         if stage == "intro":
@@ -110,7 +119,11 @@ class CallScript:
         out += [self.line(k) for k in self.script["lines"]]
         out += [(f"simple_{k}", self.fill(v)) for k, v in self.script.get("simple", {}).items()]
         out += [self.side(k) for k in self.script["side"]]
-        return out
+        return out + self.default_side_lines()
+
+    def default_side_lines(self):
+        """Lines the agent can say even when the script doesn't define them."""
+        return [] if "what_was_that" in self.script["side"] else [("what_was_that", WHAT_WAS_THAT)]
 
     # ---------- logging ----------
     def _save(self, path, row, columns=None):

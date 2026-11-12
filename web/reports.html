@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Call Reports</title>
+<link rel="stylesheet" href="/app.css">
+<style>
+  .bar-f { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; padding: 14px; }
+  .bar-f label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .bar-f .grow { flex: 1; }
+  .jump { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px 14px; margin: 14px 0; }
+  .jump span { font-size: 12px; color: var(--muted); margin-right: 4px; }
+  .jump a { font-size: 12px; text-decoration: none; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--line); background: var(--bg2); color: var(--ink); }
+  .jump a:hover { border-color: var(--accent); }
+  section { margin-top: 16px; scroll-margin-top: 80px; }
+  .sub { font-size: 12px; color: var(--muted); margin: -6px 0 14px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .card { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--bg2); cursor: pointer; text-align: left; color: var(--ink); font: inherit; }
+  .card:hover { border-color: var(--accent); }
+  .card.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .card .top { display: flex; justify-content: space-between; align-items: baseline; }
+  .card .code { font-size: 11px; color: var(--muted); font-weight: 600; letter-spacing: .04em; }
+  .card .pct { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .card .n { font-size: 18px; font-weight: 600; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .card .lbl { font-size: 11px; color: var(--muted); }
+  .card .meter { height: 4px; border-radius: 4px; background: var(--line); margin-top: 8px; overflow: hidden; }
+  .card .meter i { display: block; height: 100%; border-radius: 4px; background: var(--c, var(--accent)); }
+  .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+  @media (max-width: 900px) { .two { grid-template-columns: 1fr; } }
+  .hbar { display: grid; grid-template-columns: minmax(80px, 160px) 1fr auto; gap: 10px; align-items: center; margin: 8px 0; font-size: 13px; }
+  .hbar .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+  .hbar .tr { height: 14px; background: var(--bg2); border-radius: 4px; overflow: hidden; }
+  .hbar .tr i { display: block; height: 100%; background: var(--accent); border-radius: 0 4px 4px 0; min-width: 2px; }
+  .hbar b { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 64px; text-align: right; }
+  .cols { display: flex; align-items: end; gap: 2px; height: 140px; border-bottom: 1px solid var(--line); padding-top: 8px; }
+  .cols div { flex: 1; background: var(--accent); border-radius: 4px 4px 0 0; min-height: 1px; position: relative; }
+  .cols div:hover { background: var(--accent2); }
+  .axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .ops { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+  .ops div { background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .ops b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .ops span { font-size: 12px; color: var(--muted); }
+  .util { height: 8px; background: var(--bg2); border-radius: 8px; overflow: hidden; margin: 10px 0 14px; }
+  .util i { display: block; height: 100%; background: var(--good); }
+  .perf { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  .perf > div { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--bg2); }
+  .perf h3 { margin: 0 0 8px; font-size: 13px; }
+  .perf .row { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 8px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td small { color: var(--muted); display: block; font-size: 10px; }
+  .cdr-f { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .pager { display: flex; gap: 8px; align-items: center; justify-content: flex-end; font-size: 12px; color: var(--muted); margin-top: 10px; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+  .copy { padding: 0 5px; font-size: 11px; margin-left: 4px; }
+  .codepill { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--bg2); border: 1px solid var(--line); }
+  audio.inline { height: 28px; width: 190px; vertical-align: middle; filter: invert(.88) hue-rotate(200deg); opacity: .85; }
+  .tip { position: fixed; pointer-events: none; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px;
+    padding: 6px 10px; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.4); display: none; z-index: 20; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Voice Agent</h1>
+  <nav><a href="/dashboard">Dashboard</a><a href="/reports" class="on">Reports</a><a href="/talk">Talk to agent</a><a href="/flow">Call flow</a><a href="/dialer">Dialer</a><a href="/bots">Bots</a><a href="/users">Users</a><a href="/" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>location.href='/');return false">Log out</a></nav>
+  <div class="status" id="status">…</div>
+</header>
+<main>
+  <div class="grid tiles">
+    <div class="panel tile" style="--c:var(--accent)"><div class="k"><span class="ic">☎</span>Total calls</div><div class="v" id="k-total">–</div><div class="sub" id="k-total-s">in selected period</div></div>
+    <div class="panel tile" style="--c:var(--good)"><div class="k"><span class="ic">⇄</span>Transfer rate</div><div class="v" id="k-xfer">–</div><div class="sub" id="k-xfer-s">–</div></div>
+    <div class="panel tile" style="--c:var(--accent2)"><div class="k"><span class="ic">🤖</span>Bots in calls</div><div class="v" id="k-incall">–</div><div class="sub" id="k-incall-s">–</div></div>
+    <div class="panel tile" style="--c:var(--warn)"><div class="k"><span class="ic">⏱</span>Avg call duration</div><div class="v" id="k-avg">–</div><div class="sub" id="k-avg-s">–</div></div>
+  </div>
+
+  <div class="panel bar-f" style="margin-top:16px">
+    <div><label for="range">Time range</label>
+      <select id="range">
+        <option value="5">Last 5 min</option><option value="60">Last 1 hr</option><option value="720" selected>Last 12 hr</option>
+        <option value="1440">Last 24 hr</option><option value="10080">Last 7 days</option><option value="43200">Last 30 days</option>
+        <option value="all">All time</option><option value="custom">Custom…</option>
+      </select></div>
+    <div id="customBox" style="display:none;gap:10px" class="customs">
+      <div style="display:inline-block"><label for="from">From (server time)</label><input type="datetime-local" id="from"></div>
+      <div style="display:inline-block"><label for="to">To</label><input type="datetime-local" id="to"></div>
+    </div>
+    <div><label for="campaign">Campaign</label><select id="campaign"><option value="">All</option></select></div>
+    <div><label for="fstatus">Status</label><select id="fstatus"><option value="">All</option></select></div>
+    <div><label for="source">Source</label><select id="source"><option value="">All</option><option value="phone">Phone (dialer)</option><option value="browser">Browser tests</option></select></div>
+    <div><label for="every">Auto-refresh</label><select id="every"><option value="0">Off</option><option value="10" selected>Every 10s</option><option value="30">Every 30s</option><option value="60">Every 1 min</option></select></div>
+    <div class="grow"></div>
+    <div><button id="refresh">↻ Refresh</button> <button class="primary" id="last5">Last 5 min</button></div>
+  </div>
+
+  <div class="panel jump"><span>Jump to:</span>
+    <a href="#realtime">VICIdial live</a><a href="#dispo">Dispositions</a><a href="#perf">Bot performance</a><a href="#ops">Live operations</a><a href="#hourly">Calls by hour</a>
+    <a href="#camp">Per campaign</a><a href="#server">Per server</a><a href="#closers">Closers</a><a href="#cdr">Call records</a><a href="#csv">CSV export</a>
+  </div>
+
+  <section class="panel" id="realtime">
+    <h2>VICIdial real-time report</h2>
+    <div class="sub">Live from VICIdial, refreshing on its own. Log in to VICIdial in this browser if it asks. <a id="rtOpen" target="_blank" rel="noopener" style="display:none">Open in a new tab ↗</a></div>
+    <div id="rtEmpty" class="muted" style="font-size:13px">Add the VICIdial address on the <a href="/dialer">Dialer page</a> to show the report here.</div>
+    <iframe id="rtFrame" title="VICIdial real-time report" style="display:none;width:100%;height:760px;border:1px solid var(--line);border-radius:8px;background:#fff"></iframe>
+  </section>
+
+  <section class="panel" id="dispo">
+    <h2>Dispositions overview</h2>
+    <div class="sub">Click a card to filter the call records. <span id="dispoTotal"></span></div>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <div class="two">
+    <section class="panel" id="perf">
+      <h2>Bot performance</h2>
+      <div class="sub">Transfer rate by voice and call flow. Overall avg duration: <b id="avgAll">–</b></div>
+      <div id="perfCards" class="perf"></div>
+    </section>
+    <section class="panel" id="ops">
+      <h2>Live operations</h2>
+      <div class="sub">VICIdial agents right now <span id="opsTime"></span></div>
+      <div id="opsBody"></div>
+    </section>
+  </div>
+
+  <section class="panel" id="hourly">
+    <h2>Calls by hour</h2>
+    <div class="sub">Call volume across the selected period. Hover a bar for the count.</div>
+    <div class="cols" id="cols"></div>
+    <div class="axis" id="colsAxis"></div>
+  </section>
+
+  <div class="two">
+    <section class="panel" id="camp">
+      <h2>Transfer rate by campaign</h2>
+      <div class="sub">Transfers ÷ calls, per VICIdial campaign</div>
+      <div id="campBars"></div>
+    </section>
+    <section class="panel" id="server">
+      <h2>Calls by server</h2>
+      <div class="sub">Volume per dialer server that connected</div>
+      <div id="serverBars"></div>
+    </section>
+  </div>
+
+  <section class="panel" id="closers">
+    <h2>Transfers by closer</h2>
+    <div class="sub">Who took each bot transfer, and their disposition (from VICIdial's inbound log). <span id="closerNote"></span></div>
+    <div class="two" style="gap:16px"><div id="closerBars"></div><div class="scroll"><table id="closerTable"></table></div></div>
+  </section>
+
+  <section class="panel">
+    <h2>Disposition breakdown per campaign</h2>
+    <div class="scroll"><table id="campTable"></table></div>
+  </section>
+  <section class="panel">
+    <h2>Disposition breakdown per server</h2>
+    <div class="scroll"><table id="serverTable"></table></div>
+  </section>
+
+  <section class="panel" id="cdr">
+    <h2>Call detail records <span class="badge" id="cdrCount">0</span></h2>
+    <div class="cdr-f">
+      <select id="cstatus" title="Status"><option value="">All statuses</option></select>
+      <select id="fcol"><option value="any">Any column</option><option value="phone">Phone</option><option value="lead_id">Lead ID</option>
+        <option value="uuid">Call ID</option><option value="code">Status</option><option value="campaign">Campaign</option><option value="closer">Closer</option><option value="voice">Voice</option></select>
+      <input id="fval" placeholder="Filter value">
+      <button id="fapply">Apply</button><button id="fclear">Clear</button>
+      <span class="muted" id="fstate" style="font-size:12px"></span>
+    </div>
+    <div class="scroll"><table id="cdrTable"></table></div>
+    <div class="pager"><span>Rows per page</span><select id="per"><option>25</option><option selected>100</option><option>250</option></select>
+      <span id="pinfo"></span><button id="prev">‹</button><button id="next">›</button></div>
+  </section>
+
+  <section class="panel" id="csv">
+    <h2>CSV export</h2>
+    <div class="sub">Download the call records for the selected period and filters.</div>
+    <button class="primary" id="dl">⬇ Download CSV</button> <span class="muted" id="dlInfo" style="font-size:12px"></span>
+  </section>
+</main>
+<div class="tip" id="tip"></div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const pct = (a, b) => b ? (a / b * 100) : 0;
+const fmtPct = v => (v >= 10 || v === 0 ? v.toFixed(1) : v.toFixed(1)) + "%";
+const dur = s => s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`;
+// disposition codes, in display order; good = transfers, bad = lost calls
+const CODES = { XFER: ["Transferred", "good"], PERSON: ["Asked for a person", "good"], NI: ["Not interested", "bad"],
+  DNC: ["Do not call", "bad"], NOV: ["No vehicle", "muted"], CALLBK: ["Call back later", "accent2"],
+  HANGUP: ["Hung up", "warn"], NR: ["No response", "warn"], CUSTEND: ["Customer ended call", "warn"], TIMEOUT: ["Time limit", "muted"], NOONE: ["No one on line", "muted"], VM: ["Voicemail left", "accent2"], AMD: ["Answering machine", "muted"], RING: ["Still ringing", "muted"], CUT: ["Cut off", "muted"], END: ["Ended", "muted"], LIVE: ["In progress", "accent2"] };
+let data = { rows: [], transfer_outcomes: [] }, rows = [], codeFilter = "", colFilter = null, page = 0, timer = null;
+
+const tip = $("tip");
+document.addEventListener("mousemove", e => {
+  const t = e.target.closest("[data-tip]");
+  if (!t) { tip.style.display = "none"; return; }
+  tip.innerHTML = t.dataset.tip; tip.style.display = "block";
+  tip.style.left = Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = (e.clientY + 14) + "px";
+});
+
+function query() {
+  const r = $("range").value;
+  if (r === "all") return "";
+  if (r !== "custom") return "mins=" + r;
+  const f = v => v ? v.replace(/[-:T]/g, "").padEnd(14, "0").slice(0, 14) : "";
+  return `from=${f($("from").value)}&to=${f($("to").value) || "99991231235959"}`;
+}
+
+async function load() {
+  const r = await fetch("/api/report?" + query());
+  if (r.status === 401) return location.href = "/?login=1&next=/reports";
+  data = await r.json();
+  const camps = [...new Set(data.rows.map(x => x.campaign).filter(Boolean))].sort(), cur = $("campaign").value;
+  $("campaign").innerHTML = `<option value="">All</option>` + camps.map(c => `<option ${c === cur ? "selected" : ""}>${esc(c)}</option>`).join("");
+  const codes = [...new Set(data.rows.map(x => x.code))], curS = $("fstatus").value;
+  const ordered = Object.keys(CODES).filter(c => codes.includes(c)).concat(codes.filter(c => !CODES[c]).sort());
+  if (curS && !ordered.includes(curS)) ordered.push(curS);
+  $("fstatus").innerHTML = `<option value="">All</option><option value="__xfer" ${curS === "__xfer" ? "selected" : ""}>All transfers</option>` +
+    `<option value="__lost" ${curS === "__lost" ? "selected" : ""}>All non-transfers</option>` +
+    ordered.map(c => `<option value="${esc(c)}" ${c === curS ? "selected" : ""}>${esc(c)}${CODES[c] ? " – " + esc(CODES[c][0]) : ""}</option>`).join("");
+  draw();
+}
+
+const isXfer = x => data.transfer_outcomes.includes(x.outcome);
+
+function draw() {
+  const camp = $("campaign").value, src = $("source").value, st = $("fstatus").value;
+  rows = data.rows.filter(x => (!camp || x.campaign === camp) && (!src || x.source === src)
+    && (!st || (st === "__xfer" ? isXfer(x) : st === "__lost" ? !isXfer(x) : x.code === st)));
+  const n = rows.length, xf = rows.filter(isXfer).length;
+  const timed = rows.filter(x => x.seconds > 0), avg = timed.length ? Math.round(timed.reduce((a, x) => a + x.seconds, 0) / timed.length) : 0;
+  $("k-total").textContent = n.toLocaleString(); $("k-total-s").textContent = `in selected period · server time ${data.server_time?.slice(11) || ""}`;
+  $("k-xfer").textContent = fmtPct(pct(xf, n)); $("k-xfer-s").textContent = `${xf} transferred to closers`;
+  $("k-avg").textContent = dur(avg); $("k-avg-s").textContent = `${timed.length} calls with talk time`; $("avgAll").textContent = dur(avg);
+
+  // disposition cards
+  const counts = {};
+  rows.forEach(x => counts[x.code] = (counts[x.code] || 0) + 1);
+  const order = Object.keys(CODES).filter(c => counts[c]).concat(Object.keys(counts).filter(c => !CODES[c]));
+  $("dispoTotal").innerHTML = `<b>${n.toLocaleString()}</b> calls`;
+  $("cards").innerHTML = order.length ? order.map(c => {
+    const [name, col] = CODES[c] || [c, "muted"], p = pct(counts[c], n);
+    return `<button class="card ${codeFilter === c ? "on" : ""}" data-code="${esc(c)}" style="--c:var(--${col})">
+      <div class="top"><span class="code">${esc(c)}</span><span class="pct">${fmtPct(p)}</span></div>
+      <div class="n">${counts[c].toLocaleString()}</div><div class="lbl">${esc(name)}</div>
+      <div class="meter"><i style="width:${p}%"></i></div></button>`;
+  }).join("") : `<div class="empty">No calls in this period.</div>`;
+  document.querySelectorAll(".card").forEach(b => b.onclick = () => { codeFilter = codeFilter === b.dataset.code ? "" : b.dataset.code; page = 0; draw(); });
+
+  // bot performance: per voice + flow
+  const groups = {};
+  rows.forEach(x => { const k = [x.voice || "default voice", x.flow || "default flow"].join(" · "); (groups[k] = groups[k] || []).push(x); });
+  const gk = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length);
+  $("perfCards").innerHTML = gk.length ? gk.map(k => {
+    const g = groups[k], t = g.length, m = c => g.filter(x => x.code === c).length;
+    const gx = g.filter(isXfer).length, gt = g.filter(x => x.seconds > 0), ga = gt.length ? Math.round(gt.reduce((a, x) => a + x.seconds, 0) / gt.length) : 0;
+    const bar = (label, v, col) => `<div class="hbar" style="grid-template-columns:70px 1fr auto;margin:6px 0"><span class="nm">${label}</span>
+      <span class="tr"><i style="width:${pct(v, t)}%;background:var(--${col})"></i></span><b>${fmtPct(pct(v, t))} <small style="display:inline">${v}</small></b></div>`;
+    return `<div><h3>${esc(k)}</h3>${bar("Transfer", gx, "good")}${bar("Not int.", m("NI"), "bad")}${bar("Hung up", m("HANGUP"), "warn")}
+      <div class="row"><span>${t} calls · ${fmtPct(pct(t, n))} of total</span><span>avg ${dur(ga)}</span></div></div>`;
+  }).join("") : `<div class="empty">No calls yet.</div>`;
+
+  // calls by hour
+  const hours = {};
+  rows.forEach(x => { const h = x.time.slice(0, 13); hours[h] = (hours[h] || 0) + 1; });
+  const hk = Object.keys(hours).sort(), hmax = Math.max(1, ...Object.values(hours));
+  $("cols").innerHTML = hk.map(h => `<div style="height:${hours[h] / hmax * 100}%" data-tip="<b>${hours[h]}</b> calls<br>${esc(h)}:00"></div>`).join("")
+    || `<span class="muted" style="font-size:13px;align-self:center">No calls in this period.</span>`;
+  $("colsAxis").innerHTML = hk.length ? `<span>${esc(hk[0])}:00</span><span>peak ${hmax}/hr</span><span>${esc(hk[hk.length - 1])}:00</span>` : "";
+
+  // per campaign / per server
+  const by = key => { const o = {}; rows.forEach(x => { const k = x[key] || "(none)"; (o[k] = o[k] || []).push(x); }); return o; };
+  const bars = (o, fn, label) => { const ks = Object.keys(o).sort((a, b) => o[b].length - o[a].length).slice(0, 12);
+    const vals = ks.map(k => fn(o[k])), mx = Math.max(1e-9, ...vals);
+    return ks.map((k, i) => `<div class="hbar" data-tip="<b>${esc(k)}</b><br>${label(o[k], vals[i])}"><span class="nm">${esc(k)}</span>
+      <span class="tr"><i style="width:${vals[i] / mx * 100}%"></i></span><b>${label(o[k], vals[i], true)}</b></div>`).join("") || `<div class="empty">No calls.</div>`; };
+  const camps = by("campaign"), servers = by("server");
+  $("campBars").innerHTML = bars(camps, g => pct(g.filter(isXfer).length, g.length), (g, v, short) => short ? fmtPct(v) : `${fmtPct(v)} · ${g.filter(isXfer).length} of ${g.length} calls`);
+  $("serverBars").innerHTML = bars(servers, g => g.length, (g, v) => `${v.toLocaleString()} calls`);
+  const table = (o, head) => { const ks = Object.keys(o).sort((a, b) => o[b].length - o[a].length);
+    const codes = order.length ? order : [];
+    return `<tr><th>${head}</th><th class="num">Total</th>${codes.map(c => `<th class="num">${esc(c)}</th>`).join("")}</tr>` +
+      ks.map(k => `<tr><td>${esc(k)}</td><td class="num"><b>${o[k].length}</b></td>${codes.map(c => { const v = o[k].filter(x => x.code === c).length;
+        return `<td class="num">${v}<small>${fmtPct(pct(v, o[k].length))}</small></td>`; }).join("")}</tr>`).join("") || `<tr><td class="empty">No calls.</td></tr>`; };
+  $("campTable").innerHTML = table(camps, "Campaign"); $("serverTable").innerHTML = table(servers, "Server");
+
+  // transfers by closer
+  const xrows = rows.filter(isXfer), known = xrows.filter(x => x.closer), cl = {};
+  known.forEach(x => (cl[x.closer] = cl[x.closer] || []).push(x));
+  $("closerNote").textContent = xrows.length ? `${known.length} of ${xrows.length} transfers matched to a closer.` : "";
+  $("closerBars").innerHTML = bars(cl, g => g.length, (g, v) => `${v} transfer${v === 1 ? "" : "s"}`);
+  const cst = [...new Set(known.map(x => x.closer_status).filter(Boolean))].sort();
+  $("closerTable").innerHTML = Object.keys(cl).length
+    ? `<tr><th>Closer</th><th class="num">Transfers</th>${cst.map(s => `<th class="num">${esc(s)}</th>`).join("")}</tr>` +
+      Object.keys(cl).sort((a, b) => cl[b].length - cl[a].length).map(k => `<tr><td>${esc(k)}</td><td class="num"><b>${cl[k].length}</b></td>${
+        cst.map(s => `<td class="num">${cl[k].filter(x => x.closer_status === s).length}</td>`).join("")}</tr>`).join("")
+    : `<tr><td class="empty">${xrows.length ? "Looking up closers in VICIdial… (needs the API user on the Dialer page)" : "No transfers in this period."}</td></tr>`;
+  cdr();
+}
+
+function filtered() {
+  const cs = $("cstatus").value;
+  return rows.filter(x => (!codeFilter || x.code === codeFilter)
+    && (!cs || (cs === "__xfer" ? isXfer(x) : cs === "__lost" ? !isXfer(x) : x.code === cs))
+    && (!colFilter || (colFilter.col === "any"
+    ? ["phone", "lead_id", "uuid", "code", "campaign", "voice", "outcome", "call_id", "closer"].some(k => String(x[k]).toLowerCase().includes(colFilter.v))
+    : String(x[colFilter.col]).toLowerCase().includes(colFilter.v))));
+}
+
+function cdr() {
+  const have = [...new Set(rows.map(x => x.code))], cur = $("cstatus").value;
+  const order = Object.keys(CODES).filter(c => have.includes(c)).concat(have.filter(c => !CODES[c]).sort());
+  if (cur && !cur.startsWith("__") && !order.includes(cur)) order.push(cur);
+  $("cstatus").innerHTML = `<option value="">All statuses</option>`
+    + `<option value="__xfer" ${cur === "__xfer" ? "selected" : ""}>All transfers</option>`
+    + `<option value="__lost" ${cur === "__lost" ? "selected" : ""}>All non-transfers</option>`
+    + order.map(c => `<option value="${esc(c)}" ${c === cur ? "selected" : ""}>${esc(c)}${CODES[c] ? " – " + esc(CODES[c][0]) : ""} (${rows.filter(x => x.code === c).length})</option>`).join("");
+  const f = filtered(), per = +$("per").value, pages = Math.max(1, Math.ceil(f.length / per));
+  page = Math.min(page, pages - 1);
+  $("cdrCount").textContent = f.length.toLocaleString();
+  $("fstate").textContent = [codeFilter && `status ${codeFilter}`, $("cstatus").value && `status: ${$("cstatus").selectedOptions[0].text.replace(/ \(\d+\)$/, "")}`, colFilter && `${colFilter.col} contains "${colFilter.v}"`].filter(Boolean).join(" · ");
+  $("pinfo").textContent = f.length ? `${page * per + 1}–${Math.min(f.length, (page + 1) * per)} of ${f.length}` : "0 of 0";
+  $("dlInfo").textContent = `${f.length.toLocaleString()} rows`;
+  const cp = v => v ? `<button class="copy" data-copy="${esc(v)}" title="Copy">⧉</button>` : "";
+  $("cdrTable").innerHTML = `<tr><th>Time</th><th>Lead ID</th><th>Call ID</th><th>Phone</th><th>Status</th><th>Closer</th><th>Campaign</th><th class="num">Duration</th><th class="num">Turns</th><th>Recording</th></tr>` +
+    (f.slice(page * per, (page + 1) * per).map(x => `<tr>
+      <td>${esc(x.time.slice(5, 16))}</td><td class="mono">${esc(x.lead_id) || "–"}${cp(x.lead_id)}</td>
+      <td class="mono" title="${esc(x.uuid)}">${x.uuid ? esc(x.uuid.slice(0, 10)) + "…" : "–"}${cp(x.uuid)}</td>
+      <td class="mono">${esc(x.phone) || "–"}${cp(x.phone)}</td>
+      <td><span class="codepill" title="${esc(x.outcome)}">${esc(x.code)}</span></td>
+      <td>${x.closer ? `<b>${esc(x.closer)}</b>${x.closer_status ? `<small>${esc(x.closer_status)}</small>` : ""}` : isXfer(x) ? '<span class="muted">…</span>' : '<span class="muted">–</span>'}</td>
+      <td>${esc(x.campaign) || "–"}</td>
+      <td class="num">${x.seconds ? dur(x.seconds) : "–"}</td><td class="num">${x.turns}</td>
+      <td style="white-space:nowrap">${x.has_audio ? `<button data-play="${esc(x.call_id)}" title="Play">▶</button>
+        <a href="/api/calls/${encodeURIComponent(x.call_id)}/recording.wav?dl=1&name=${encodeURIComponent((x.phone || x.call_id) + "_" + x.time.replace(/[: ]/g, "-"))}" download="${esc((x.phone || x.call_id) + "_" + x.time.replace(/[: ]/g, "-"))}.wav"
+          title="Download recording"><button>⬇</button></a>` : '<span class="muted">–</span>'}</td></tr>`).join("")
+      || `<tr><td colspan="10" class="empty">No matching calls.</td></tr>`);
+  document.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => { navigator.clipboard?.writeText(b.dataset.copy); b.textContent = "✓"; setTimeout(() => b.textContent = "⧉", 900); });
+  document.querySelectorAll("[data-play]").forEach(b => b.onclick = () => {
+    b.outerHTML = `<audio class="inline" controls autoplay src="/api/calls/${encodeURIComponent(b.dataset.play)}/recording.wav"></audio>`; });
+}
+
+// the bot server's own live view: works without the VICIdial API user
+async function botOps() {
+  let s; try { s = await fetch("/api/stats").then(r => r.json()); } catch { return ""; }
+  const live = (s.live || []).filter(c => c.source === "phone").sort((a, b) => b.seconds - a.seconds);
+  const bots = new Set(live.map(c => c.agent).filter(Boolean));
+  return `<h3 style="margin:16px 0 6px;font-size:14px">Bots right now <span class="muted" style="font-weight:400">· from the bot server</span></h3>
+    <div class="ops"><div><b>${live.length}</b><span>Customers on the line</span></div><div><b>${bots.size}</b><span>Bots talking</span></div>
+      <div><b>${live.filter(c => c.turns > 0).length}</b><span>Customer has spoken</span></div>
+      <div><b>${live.length ? Math.round(live.reduce((a, c) => a + c.seconds, 0) / live.length) + "s" : "–"}</b><span>Avg time on call</span></div></div>
+    ${live.length ? `<div style="overflow-x:auto"><table style="width:100%;font-size:13px;margin-top:10px"><thead><tr>
+      <th style="text-align:left">Bot</th><th style="text-align:left">Customer</th><th style="text-align:left">Campaign</th><th style="text-align:left">Step</th>
+      <th style="text-align:right">Turns</th><th style="text-align:right">Time</th></tr></thead><tbody>${live.map(c => `<tr>
+      <td>${esc(c.agent || "–")}</td><td>${esc(c.phone || "–")}</td><td>${esc(c.campaign || "–")}</td><td>${esc(c.stage || "–")}</td>
+      <td style="text-align:right">${c.turns}</td><td style="text-align:right">${c.seconds}s</td></tr>`).join("")}</tbody></table></div>`
+      : `<div class="muted" style="font-size:13px;margin-top:8px">No customer is on the line with a bot right now.</div>`}`;
+}
+
+async function ops() {
+  const botHtml = botOps();
+  let v; try { v = await fetch("/api/vici/agents").then(r => r.json()); } catch { v = { ok: false, error: "Can't reach the server.", agents: [] }; }
+  if (v.realtime_url && $("rtOpen").getAttribute("href") !== v.realtime_url) {   // only when it changes: the report refreshes itself
+    $("rtOpen").href = $("rtFrame").src = v.realtime_url;
+    $("rtOpen").style.display = ""; $("rtFrame").style.display = "block"; $("rtEmpty").style.display = "none";
+  }
+  const a = v.agents || [], st = x => (x.status || "").toUpperCase();
+  const incall = a.filter(x => ["INCALL", "QUEUE"].includes(st(x))).length, ready = a.filter(x => ["READY", "CLOSER"].includes(st(x))).length;
+  const paused = a.filter(x => st(x) === "PAUSED").length, dispo = a.filter(x => st(x) === "DISPO").length;
+  $("k-incall").textContent = v.ok ? incall : (data && data.live != null ? data.live : "–");
+  $("k-incall-s").textContent = v.ok ? `${a.length} logged in · ${ready} ready` : "on the bot server now";
+  $("opsTime").textContent = v.time ? "· " + v.time : "";
+  const u = pct(incall, a.length);
+  $("opsBody").innerHTML = (!v.ok ? `<div class="muted" style="font-size:13px">VICIdial agents: ${esc(v.error)} <a href="/dialer">Dialer settings →</a></div>` : `
+    <div style="display:flex;justify-content:space-between;font-size:13px"><b style="font-size:20px;color:var(--good)">${fmtPct(u)}</b><span class="muted">utilization · ${incall}/${a.length} agents</span></div>
+    <div class="util"><i style="width:${u}%"></i></div>
+    <div class="ops"><div><b>${a.length}</b><span>Logged in</span></div><div><b>${incall}</b><span>In call</span></div>
+      <div><b>${ready}</b><span>Ready / idle</span></div><div><b>${paused}</b><span>Paused</span></div><div><b>${dispo}</b><span>In dispo</span></div>
+      <div><b>${data.live ?? 0}</b><span>Live on bot server</span></div></div>`) + await botHtml;
+}
+
+$("range").onchange = () => { $("customBox").style.display = $("range").value === "custom" ? "flex" : "none"; if ($("range").value !== "custom") load(); };
+$("from").onchange = $("to").onchange = () => $("from").value && load();
+$("campaign").onchange = $("source").onchange = $("fstatus").onchange = () => { page = 0; codeFilter = ""; draw(); };
+$("refresh").onclick = () => { load(); ops(); };
+$("last5").onclick = () => { $("range").value = "5"; $("customBox").style.display = "none"; load(); };
+$("fapply").onclick = () => { const v = $("fval").value.trim().toLowerCase(); colFilter = v ? { col: $("fcol").value, v } : null; page = 0; cdr(); };
+$("fval").onkeydown = e => e.key === "Enter" && $("fapply").onclick();
+$("fclear").onclick = () => { $("fval").value = ""; $("cstatus").value = ""; colFilter = null; codeFilter = ""; page = 0; draw(); };
+$("cstatus").onchange = () => { page = 0; codeFilter = ""; cdr(); };
+$("per").onchange = () => { page = 0; cdr(); };
+$("prev").onclick = () => { page = Math.max(0, page - 1); cdr(); };
+$("next").onclick = () => { page++; cdr(); };
+$("every").onchange = () => { clearInterval(timer); const s = +$("every").value; if (s) timer = setInterval(() => { load(); ops(); }, s * 1000); };
+$("dl").onclick = () => {
+  const cols = ["time", "call_id", "lead_id", "uuid", "phone", "campaign", "code", "outcome", "closer", "closer_status", "closer_time", "seconds", "turns", "mood", "voice", "flow", "server", "source"];
+  const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const csv = [cols.join(","), ...filtered().map(x => cols.map(c => q(x[c])).join(","))].join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.download = `calls_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.csv`; a.click();
+};
+
+fetch("/api/stats").then(r => r.json()).then(s => { const m = s.status?.models; $("status").textContent = m === "ready" ? "● ready" : m || "…"; }).catch(() => {});
+load(); ops(); $("every").onchange();
+</script>
+</body>
+</html>

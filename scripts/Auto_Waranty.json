@@ -22,12 +22,15 @@
     "greeting": {
       "type": "ask",
       "text": "Hi, this is {agent} from {company}. How are you today?",
-      "x": -107,
-      "y": 130,
+      "x": -55,
+      "y": 185,
       "routes": [
         {
-          "when": "number",
-          "to": "Greeting_Reply"
+          "when": "answer",
+          "to": "Greeting_Reply",
+          "answers": [
+            "I am good. How about you"
+          ]
         },
         {
           "when": "no",
@@ -46,8 +49,8 @@
     "Greeting_Reply": {
       "type": "say",
       "text": "I am doing good. Thanks for asking",
-      "x": 240,
-      "y": 127,
+      "x": 231,
+      "y": 111,
       "routes": [
         {
           "when": "any",
@@ -58,8 +61,8 @@
     "Offer": {
       "type": "say",
       "text": "The reason for my call is to let you know that we're offering a {years}-year extended warranty on your vehicle, with an additional {miles} miles, which covers your {parts}.",
-      "x": 488,
-      "y": 282,
+      "x": 393,
+      "y": 335,
       "routes": [
         {
           "when": "any",
@@ -70,8 +73,8 @@
     "question": {
       "type": "ask",
       "text": "So you do own a vehicle. Right?",
-      "x": 786,
-      "y": 388,
+      "x": 730,
+      "y": 546,
       "routes": [
         {
           "when": "no",
@@ -90,35 +93,6 @@
       "y": 565,
       "routes": [],
       "outcome": "ended"
-    },
-    "question_2": {
-      "type": "ask",
-      "text": "",
-      "x": 375,
-      "y": 632,
-      "routes": []
-    },
-    "choice": {
-      "type": "ask",
-      "text": "How are you Doing?",
-      "x": 275,
-      "y": 356,
-      "routes": [
-        {
-          "when": "answer",
-          "answers": [
-            "Ia"
-          ],
-          "to": ""
-        },
-        {
-          "when": "answer",
-          "answers": [
-            "I"
-          ],
-          "to": ""
-        }
-      ]
     }
   }
 }

@@ -1,0 +1,312 @@
+{
+  "name": "Warranty call (graph)",
+  "start": "greeting",
+  "plan": {
+    "years": 5,
+    "miles": "100,000",
+    "parts": "engine, transmission, drive axle, steering, and heating and cooling system",
+    "mileage_limit": 100000
+  },
+  "goodbye": "Thank you so much for your time. Have a great day, goodbye!",
+  "side": {
+    "identify": "I'm {agent}, a virtual assistant calling from {company}. We contact vehicle owners about extended warranty plans. If you'd rather not get these calls, just tell me and I'll take your number off our list.",
+    "ai": "Yes, I'm an automated assistant. I can connect you with a person whenever you like.",
+    "price": "The exact price depends on your vehicle and the plan, so the licensed specialist will go over that with you in a moment.",
+    "repeat": "Sorry, I didn't catch that.",
+    "confused": "Let me put that more simply.",
+    "bad_time": "I'm sorry if I've caught you at a bad time. Would you like me to call back later, or take your number off our list?",
+    "dnc": "I understand. I'll remove your number from our calling list right away. Sorry for the interruption, and have a good day.",
+    "callback": "No problem at all. We'll call you back at a better time. Have a great day!",
+    "human": "Of course. I'm connecting you with a member of our team now. Please stay on the line.",
+    "no_vehicle": "Thanks for your time anyway. Have a great day!",
+    "lost": "I seem to have lost you. We'll try again another time. Goodbye!",
+    "thanks": "Thank you.",
+    "okay": "Okay.",
+    "no_problem": "No problem.",
+    "thats_fine": "That's fine.",
+    "another": "Great, let's look at that one.",
+    "resume": "Thank you."
+  },
+  "nodes": {
+    "greeting": {
+      "type": "ask",
+      "text": "Hi, good day! This is {agent}, a calling from {company}. How are you doing today?",
+      "x": -46,
+      "y": 230,
+      "routes": [
+        {
+          "when": "any",
+          "say": [
+            "Glad to hear that!",
+            "That's great to hear.",
+            "Wonderful."
+          ],
+          "to": "offer"
+        }
+      ],
+      "reask": "How are you doing today?",
+      "max_tries": 0
+    },
+    "offer": {
+      "type": "say",
+      "text": "The reason for my call is to let you know that we're offering a {years}-year extended warranty on your vehicle, with an additional {miles} miles, which covers your {parts}.",
+      "x": 254,
+      "y": 253,
+      "routes": [
+        {
+          "when": "positive",
+          "to": "vehicle"
+        },
+        {
+          "when": "negative",
+          "to": "finish",
+          "answers": [
+            "I dont want a vehicle"
+          ],
+          "say": "I dont want that"
+        }
+      ]
+    },
+    "vehicle": {
+      "type": "ask",
+      "text": "Which Vehicle do you drive?",
+      "x": 600,
+      "y": 260,
+      "routes": [
+        {
+          "when": "yes",
+          "to": "mileage"
+        },
+        {
+          "when": "no",
+          "to": "other_vehicle"
+        },
+        {
+          "when": "else",
+          "to": "mileage"
+        }
+      ],
+      "simple": "We offer extra repair coverage for your car. Is the {vehicle} still your car?"
+    },
+    "other_vehicle": {
+      "type": "ask",
+      "text": "Thanks for letting me know. Do you have another vehicle you'd like to get covered?",
+      "x": 600,
+      "y": 520,
+      "routes": [
+        {
+          "when": "yes",
+          "say": "Great, let's look at that one.",
+          "save": "another vehicle",
+          "to": "mileage"
+        },
+        {
+          "when": "no",
+          "to": "no_vehicle"
+        },
+        {
+          "when": "else",
+          "to": "no_vehicle"
+        }
+      ],
+      "simple": "Do you have a different car you would like covered?",
+      "save_as": "vehicle_note"
+    },
+    "no_vehicle": {
+      "type": "end",
+      "text": "Thanks for your time anyway. Have a great day!",
+      "outcome": "no vehicle",
+      "x": 880,
+      "y": 620,
+      "routes": []
+    },
+    "mileage": {
+      "type": "ask",
+      "text": "All right. May I know how many miles you have on the vehicle right now?",
+      "x": 880,
+      "y": 260,
+      "routes": [
+        {
+          "when": "number",
+          "say": "{answer} miles, okay.",
+          "to": "current_warranty"
+        },
+        {
+          "when": "less",
+          "say": "Less than {limit}, okay.",
+          "to": "current_warranty"
+        },
+        {
+          "when": "more",
+          "say": "Above {limit}, okay.",
+          "to": "current_warranty"
+        },
+        {
+          "when": "dont_know",
+          "to": "mileage_range"
+        },
+        {
+          "when": "else",
+          "to": "mileage_range"
+        }
+      ],
+      "simple": "About how many miles does the dashboard show on your car?",
+      "save_as": "mileage",
+      "max_tries": 1
+    },
+    "mileage_range": {
+      "type": "ask",
+      "text": "No problem. Just a rough idea: is it less than {limit} miles, or above {limit} miles?",
+      "x": 880,
+      "y": 40,
+      "routes": [
+        {
+          "when": "less",
+          "say": "Less than {limit}, okay.",
+          "to": "current_warranty"
+        },
+        {
+          "when": "more",
+          "say": "Above {limit}, okay.",
+          "to": "current_warranty"
+        },
+        {
+          "when": "any",
+          "say": "That's fine.",
+          "save": "unknown",
+          "to": "current_warranty"
+        }
+      ],
+      "simple": "Is it under {limit} miles? Yes or no is fine.",
+      "save_as": "mileage"
+    },
+    "current_warranty": {
+      "type": "ask",
+      "text": "So do you have an extended warranty in place right now?",
+      "x": 1160,
+      "y": 260,
+      "routes": [
+        {
+          "when": "yes",
+          "to": "current_price"
+        },
+        {
+          "when": "no",
+          "say": "No problem.",
+          "to": "zip"
+        },
+        {
+          "when": "else",
+          "save": "unknown",
+          "to": "zip"
+        }
+      ],
+      "simple": "Do you already pay for a repair plan on this car, other than the factory warranty?",
+      "save_as": "has_warranty"
+    },
+    "current_price": {
+      "type": "ask",
+      "text": "All right. And how much are you paying for that? It's fine if you'd rather not say.",
+      "x": 1160,
+      "y": 40,
+      "routes": [
+        {
+          "when": "any",
+          "say": "Thank you.",
+          "to": "zip"
+        }
+      ],
+      "simple": "About how much do you pay each month for that plan?",
+      "save_as": "current_price"
+    },
+    "zip": {
+      "type": "ask",
+      "text": "Can you confirm your ZIP code, so I can check the plans available in your area?",
+      "x": 1440,
+      "y": 260,
+      "routes": [
+        {
+          "when": "zip",
+          "to": "check_miles"
+        },
+        {
+          "when": "else",
+          "save": "not given",
+          "to": "check_miles"
+        }
+      ],
+      "simple": "What is the five-digit ZIP code where you live?",
+      "save_as": "zip"
+    },
+    "check_miles": {
+      "type": "branch",
+      "text": "",
+      "x": 1720,
+      "y": 260,
+      "routes": [
+        {
+          "when": "data",
+          "key": "mileage",
+          "op": ">",
+          "value": "{limit}",
+          "to": "transfer_high"
+        },
+        {
+          "when": "data",
+          "key": "mileage",
+          "op": "contains",
+          "value": "over",
+          "to": "transfer_high"
+        },
+        {
+          "when": "any",
+          "to": "transfer"
+        }
+      ]
+    },
+    "transfer": {
+      "type": "end",
+      "text": "Perfect. Based on what you've told me, your vehicle qualifies for a lot of benefits. I'm going to connect you with a licensed specialist who will go over the exact coverage and pricing. Just stay on the line, I'd appreciate it.",
+      "outcome": "transferred to specialist",
+      "x": 2000,
+      "y": 360,
+      "routes": []
+    },
+    "transfer_high": {
+      "type": "end",
+      "text": "Thank you. Since the vehicle is above {limit} miles, I'll connect you with a specialist who can check which plans fit it. Just stay on the line, please.",
+      "outcome": "transferred to specialist",
+      "x": 2000,
+      "y": 120,
+      "routes": []
+    },
+    "no_warranty": {
+      "type": "trigger",
+      "routes": [
+        {
+          "when": "match",
+          "match": "\\b(don'?t|do not|dont|doesn'?t|not) (want|need|interested in)( [a-z']+){0,2} warrant(y|ies)\\b|\\bno warrant(y|ies)\\b|\\bnot (buying|getting|taking)( [a-z']+){0,2} warrant(y|ies)\\b|\\b(don'?t|do not|dont) (want|need) (that|it|this|any of (that|this)|anything)\\b|\\bnot interested\\b",
+          "to": "end_no_warranty"
+        }
+      ],
+      "x": 52,
+      "y": 814
+    },
+    "end_no_warranty": {
+      "type": "end",
+      "text": "No problem at all, I understand. Thank you for your time, and have a great day!",
+      "outcome": "not interested in warranty",
+      "x": 360,
+      "y": 900,
+      "routes": []
+    },
+    "finish": {
+      "type": "end",
+      "text": "Thankyou for your Time",
+      "x": 269,
+      "y": 555,
+      "routes": [],
+      "outcome": "ended"
+    }
+  }
+}

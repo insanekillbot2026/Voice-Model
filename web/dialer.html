@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dialer Setup</title>
+<link rel="stylesheet" href="/app.css">
+<style>
+  .layout { grid-template-columns: minmax(0, 420px) minmax(0, 1fr); align-items: start; }
+  @media (max-width: 1000px) { .layout { grid-template-columns: 1fr; } }
+  .f label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
+  .f label:first-child { margin-top: 0; }
+  .f input, .f textarea { width: 100%; box-sizing: border-box; }
+  .f textarea, pre.code { font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--ink);
+    background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .f textarea { resize: vertical; min-height: 110px; }
+  .hint { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
+  .row .msgline { font-size: 12px; }
+  pre.code { margin: 0; white-space: pre; overflow: auto; max-height: 460px; }
+  .head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .head h2 { margin: 0; flex: 1; }
+  ol.steps { margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.7; }
+  ol.steps code, .facts code { background: var(--bg2); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; font-size: 12px; }
+  .facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 13px; }
+  .facts span { color: var(--muted); }
+  .ok { color: var(--good); } .no { color: var(--bad); } .wait { color: var(--warn); }
+  .verdict { padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-bottom: 12px; border: 1px solid var(--line); background: var(--bg2); }
+  .verdict.bad { border-color: rgba(255,107,129,.5); } .verdict.good { border-color: rgba(61,220,151,.5); }
+  td.mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Voice Agent</h1>
+  <nav><a href="/dashboard">Dashboard</a><a href="/reports">Reports</a><a href="/talk">Talk to agent</a><a href="/flow">Call flow</a><a href="/dialer" class="on">Dialer</a><a href="/bots">Bots</a><a href="/users">Users</a><a href="/" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>location.href='/');return false">Log out</a></nav>
+  <div class="status" id="status">…</div>
+</header>
+<main>
+  <div class="grid layout">
+    <div>
+      <div class="panel f">
+        <h2>Dialer settings</h2>
+        <label for="carrier_id">ViciDial carrier ID</label>
+        <input id="carrier_id" placeholder="Dialer360">
+        <label for="ai_host">AI server address (as the dialer reaches it)</label>
+        <input id="ai_host" placeholder="169.58.56.181">
+        <div class="hint">Public IP of this server. The dialer connects here on the audio and HTTP ports below.</div>
+        <label for="extensions">Bot extensions</label>
+        <input id="extensions" placeholder="21001, 3333">
+        <div class="hint">Remote agents' External Extension. The first one holds the AI block, the others jump to it.</div>
+        <label for="fallback_did">Fallback DID (when the AI server can't be reached)</label>
+        <input id="fallback_did" placeholder="8601">
+        <div class="hint">Usually the same DID live closers take transfers on.</div>
+        <label for="dialer_ip">Dialer server IP (for the firewall)</label>
+        <input id="dialer_ip" placeholder="167.235.140.59">
+        <label for="extra_routes">Other dialplan lines to keep (e.g. outbound peeredge routes)</label>
+        <textarea id="extra_routes" spellcheck="false" placeholder="exten => _1001x.,1,AGI(...)"></textarea>
+        <h2 style="margin-top:22px">VICIdial live agents (for the dashboard)</h2>
+        <label for="vici_url">VICIdial address</label>
+        <input id="vici_url" placeholder="https://wolfvisionbpo.i5.tel">
+        <label for="api_user">API user</label>
+        <input id="api_user" autocomplete="off" placeholder="a VICIdial user with API access">
+        <label for="api_pass">API password</label>
+        <input id="api_pass" type="password" autocomplete="new-password">
+        <label for="campaigns">Campaigns to show (optional)</label>
+        <input id="campaigns" placeholder="AUTOWAR, AUTOcls">
+        <div class="hint">The user needs <b>API Access = 1</b> and level 7+. VICIdial must allow this server's IP on its web port.</div>
+        <div class="row"><button class="primary" id="save">Save</button><span class="msgline muted" id="saved"></span></div>
+      </div>
+      <div class="panel" style="margin-top:16px">
+        <h2>This server</h2>
+        <div class="facts" id="facts"></div>
+      </div>
+    </div>
+    <div>
+      <div class="panel">
+        <div class="head"><h2>Dialer check <span class="badge" id="hitCount">0</span></h2><span class="muted" style="font-size:12px">live, last 40 calls</span></div>
+        <div id="verdict"></div>
+        <div class="scroll"><table id="hits"></table></div>
+      </div>
+      <div class="panel" style="margin-top:16px">
+        <div class="head"><h2>Carrier dialplan</h2><button id="copy">Copy</button></div>
+        <pre class="code" id="plan"></pre>
+      </div>
+      <div class="panel" style="margin-top:16px">
+        <h2>Put it in ViciDial</h2>
+        <ol class="steps" id="steps"></ol>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const FIELDS = ["carrier_id", "ai_host", "extensions", "fallback_did", "dialer_ip", "extra_routes",
+  "vici_url", "api_user", "api_pass", "campaigns"];
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+let info = null, dirty = false;
+
+function val(k) { return $(k).value.trim() || ($(k).type === "password" ? "" : $(k).placeholder.trim()); }
+function exts() { return val("extensions").split(/[\s,]+/).filter(Boolean); }
+
+function dialplan() {
+  const host = val("ai_host"), a = info?.audio_port ?? 7788, h = info?.http_port ?? 8000;
+  const [main, ...more] = exts(), fb = val("fallback_did");
+  const L = [];
+  const extra = $("extra_routes").value.replace(/\s+$/, "");
+  if (extra) L.push(extra, "");
+  L.push(`; --- AI agent: ${host}, audio ${a}, http ${h} ---`);
+  for (const e of more) L.push(`exten => ${e},1,Goto(${main},1)`);
+  L.push(
+`exten => ${main},1,AGI(agi-set_variables.agi,)
+same => n,NoOp(AI agent call lead=\${lead_id} phone=\${phone_number} campaign=\${campaign_id})
+same => n,Answer()
+same => n,Set(AI_HOST=${host})
+same => n,Set(AI_FALLBACK_DID=${fb})
+same => n,Set(AI_H=\${MD5(\${UNIQUEID}-\${RAND()}-\${EPOCH})})
+same => n,Set(AI_UUID=\${AI_H:0:8}-\${AI_H:8:4}-\${AI_H:12:4}-\${AI_H:16:4}-\${AI_H:20:12})
+same => n,Set(CURLOPT(conntimeout)=2)
+same => n,Set(CURLOPT(httptimeout)=4)
+same => n,Set(AI_PREP=\${CURL(http://\${AI_HOST}:${h}/api/phone/prep?uuid=\${AI_UUID}&phone=\${URIENCODE(\${phone_number})}&name=\${URIENCODE(\${CALLERID(name)})}&lead_id=\${lead_id}&campaign=\${campaign_id})})
+same => n,GotoIf($[\${LEN(\${AI_PREP})} = 0]?fallback)
+same => n,AudioSocket(\${AI_UUID},\${AI_HOST}:${a})
+same => n,Set(AI_NEXT=\${CURL(http://\${AI_HOST}:${h}/api/phone/result_full?uuid=\${AI_UUID})})
+same => n,NoOp(AI agent result: \${AI_NEXT})
+same => n,GotoIf($[\${LEN(\${AI_NEXT})} = 0]?fallback)
+same => n,Set(AI_ACTION=\${SHIFT(AI_NEXT)})
+same => n,Set(AI_DID=\${SHIFT(AI_NEXT)})
+same => n,Set(AI_CIDNAME=\${SHIFT(AI_NEXT)})
+same => n,GotoIf($[\${LEN(\${AI_DID})} > 0 & \${AI_ACTION}X = transferX]?xfer)
+same => n,Hangup()
+same => n(xfer),NoOp(AI agent transferring \${phone_number} to DID \${AI_DID})
+same => n,Set(CALLERID(num)=\${phone_number})
+same => n,ExecIf($[\${LEN(\${AI_CIDNAME})} > 0]?Set(CALLERID(name)=\${AI_CIDNAME}))
+same => n,Goto(trunkinbound,\${AI_DID},1)
+same => n(fallback),NoOp(AI agent unavailable - sending \${phone_number} to live agents)
+same => n,Set(CALLERID(num)=\${phone_number})
+same => n,Goto(trunkinbound,\${AI_FALLBACK_DID},1)`);
+  return L.join("\n");
+}
+
+function render() {
+  $("plan").textContent = dialplan();
+  const c = esc(val("carrier_id")), e = exts().map(x => `<code>${esc(x)}</code>`).join(" or ");
+  $("steps").innerHTML = `
+    <li>ViciDial admin → <b>Admin → Carriers</b>. Open every carrier and search for <code>SHELL(</code> and <code>${esc(exts()[0])}</code>. Also check <b>System Settings → Custom Dialplan Entry</b>.</li>
+    <li>Remove the old bot block everywhere except <b>${c}</b>, or set those carriers to <b>Active: N</b>.</li>
+    <li>Open <b>${c}</b>: Protocol <b>SIP</b>, Server IP <b>0.0.0.0</b>, Active <b>Y</b>. Clear <b>Dialplan Entry</b>, click <b>Copy</b> above and paste. Click <b>SUBMIT</b>.</li>
+    <li>Wait about 2 minutes for the dialplan to reload (or <code>dialplan reload</code> in the Asterisk console).</li>
+    <li><b>Admin → Remote Agents</b>: External Extension ${e}, Status ACTIVE, campaign set.</li>
+    <li>Watch <b>Dialer check</b> on this page: calls should show a call ID and <span class="ok">audio connected</span>.</li>`;
+}
+
+function renderInfo() {
+  const t = info.transfer || {};
+  $("facts").innerHTML = `
+    <span>Phone line</span><b class="${info.phone_enabled ? "ok" : "no"}">${info.phone_enabled ? "on" : "off"}</b>
+    <span>Audio port</span><b>${info.audio_port} TCP (AudioSocket)</b>
+    <span>HTTP port</span><b>${info.http_port} TCP</b>
+    <span>Transfer DID</span><b>${esc(t.did) || "–"} ${t.enabled ? "" : '<span class="no">(transfers off)</span>'}</b>
+    <span>Transfer outcomes</span><b>${esc((t.outcomes || []).join(", ")) || "–"}</b>
+    <span>Firewall</span><b><code>ufw allow from ${esc(val("dialer_ip"))} to any port ${info.audio_port},${info.http_port} proto tcp</code></b>`;
+  const hits = info.hits || [];
+  $("hitCount").textContent = hits.length;
+  const noId = hits.filter(x => !x.uuid).length, audio = hits.filter(x => x.audio).length;
+  let v;
+  if (!hits.length) v = `<div class="verdict">No calls from the dialer since this server started. Check the remote agents are logged in and the campaign is dialing.</div>`;
+  else if (noId === hits.length) v = `<div class="verdict bad"><b class="no">Every call arrives without a call ID.</b> The dialer still runs the old <code>SHELL()</code> line. Paste the dialplan below into ViciDial.</div>`;
+  else if (!audio) v = `<div class="verdict bad"><b class="no">Calls reach the server but no audio connects.</b> Check <code>app_audiosocket</code> is loaded on the dialer and port ${info.audio_port} is open to it.</div>`;
+  else v = `<div class="verdict good"><b class="ok">Working.</b> ${audio} of the last ${hits.length} calls connected audio to the bot.</div>`;
+  $("verdict").innerHTML = v;
+  $("hits").innerHTML = hits.length ? `<tr><th>Time</th><th>From</th><th>Phone</th><th>Campaign</th><th>Call ID</th><th>Audio</th></tr>` +
+    hits.map(x => `<tr><td>${esc(x.time.slice(11))}</td><td class="mono">${esc(x.ip)}</td><td class="mono">${esc(x.phone)}</td>
+      <td>${esc(x.campaign)}</td><td class="mono">${x.uuid ? esc(x.uuid.slice(0, 8)) + "…" : '<span class="no">missing</span>'}</td>
+      <td>${x.audio ? '<span class="ok">connected</span>' : x.uuid ? '<span class="wait">no</span>' : '<span class="no">no</span>'}</td></tr>`).join("")
+    : `<tr><td class="empty">No calls yet.</td></tr>`;
+}
+
+async function load(first) {
+  const r = await fetch("/api/dialer");
+  if (r.status === 401) return location.href = "/?login=1&next=/dialer";
+  info = await r.json();
+  if (first || !dirty) {
+    for (const k of FIELDS) $(k).value = info.settings[k] || "";
+    $("api_pass").placeholder = info.settings.api_pass_set ? "saved (leave blank to keep)" : "";
+    if (!$("ai_host").value) $("ai_host").placeholder = /^[\d.]+$/.test(location.hostname) ? location.hostname : "169.58.56.181";
+    render();
+  }
+  renderInfo();
+}
+
+for (const k of FIELDS) $(k).addEventListener("input", () => { dirty = true; $("saved").textContent = "unsaved changes"; render(); renderInfo(); });
+
+$("save").onclick = async () => {
+  const body = Object.fromEntries(FIELDS.map(k => [k, $(k).value]));
+  const r = await fetch("/api/dialer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json();
+  if (!r.ok) { $("saved").innerHTML = `<span class="no">${esc(j.error)}</span>`; return; }
+  info = j; dirty = false; $("saved").textContent = "saved"; $("api_pass").value = "";
+  $("api_pass").placeholder = j.settings.api_pass_set ? "saved (leave blank to keep)" : ""; render(); renderInfo();
+};
+
+$("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText(dialplan()); $("copy").textContent = "Copied"; }
+  catch { const s = getSelection(), rg = document.createRange(); rg.selectNodeContents($("plan")); s.removeAllRanges(); s.addRange(rg); $("copy").textContent = "Press Ctrl+C"; }
+  setTimeout(() => $("copy").textContent = "Copy", 1800);
+};
+
+fetch("/api/stats").then(r => r.json()).then(s => {
+  const m = s.status?.models; $("status").textContent = m === "ready" ? "● ready" : m || "…";
+}).catch(() => {});
+load(true);
+setInterval(load, 5000);
+</script>
+</body>
+</html>
