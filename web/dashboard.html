@@ -18,11 +18,12 @@
   .legend b { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
   .matrix { overflow-x: auto; }
   .matrix svg { display: block; }
-  .matrix text { fill: var(--muted); font: 11px Inter, system-ui, sans-serif; }
+  .matrix text { fill: var(--muted); font: 11px "IBM Plex Sans", system-ui, sans-serif; }
   .side { position: sticky; top: 80px; display: flex; flex-direction: column; max-height: calc(100vh - 100px); }
   .side .body { overflow-y: auto; flex: 1; margin: 0 -6px; padding: 0 6px; }
   .cta { display: flex; gap: 10px; align-items: center; padding: 14px; margin-bottom: 14px; border-radius: 12px;
-    background: linear-gradient(135deg, rgba(124,92,255,.25), rgba(79,124,255,.12)); border: 1px solid rgba(124,92,255,.35); }
+    background: linear-gradient(135deg, rgba(53,80,192,.55), rgba(31,42,92,.7)); color: #fff; border: 1px solid rgba(110,150,255,.4); }
+  .cta p .muted, .cta .muted { color: rgba(255,255,255,.75); }
   .cta p { margin: 0; font-size: 13px; flex: 1; }
   .cta a { text-decoration: none; }
   .summary { font-size: 12px; color: var(--muted); background: var(--bg2); border: 1px solid var(--line);
@@ -45,13 +46,13 @@
   .acts { white-space: nowrap; text-align: right; }
   .acts button { padding: 2px 7px; font-size: 12px; }
   .tip { position: fixed; pointer-events: none; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px;
-    padding: 6px 10px; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.4); display: none; z-index: 20; }
+    padding: 6px 10px; font-size: 12px; box-shadow: 0 8px 24px rgba(31,42,92,.18); display: none; z-index: 20; }
 </style>
 </head>
 <body>
 <header>
   <h1>Voice Agent</h1>
-  <nav><a href="/dashboard" class="on">Dashboard</a><a href="/reports">Reports</a><a href="/talk">Talk to agent</a><a href="/flow">Call flow</a><a href="/dialer">Dialer</a><a href="/bots">Bots</a><a href="/users">Users</a><a href="/" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>location.href='/');return false">Log out</a></nav>
+  <nav><a href="/dashboard" class="on">Dashboard</a><a href="/reports">Reports</a><a href="/server">Server</a><a href="/talk">Talk to agent</a><a href="/flow">Call flow</a><a href="/dialer">Dialer</a><a href="/bots">Bots</a><a href="/users">Users</a><a href="/" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>location.href='/');return false">Log out</a></nav>
   <div class="status" id="status">…</div>
 </header>
 <main>
@@ -102,7 +103,7 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;
 const MOODS = ["neutral","satisfied","frustrated","anxious","confused"];
 const moodVar = m => `var(--${MOODS.includes(m) ? m : "neutral"})`;
 const moodPill = m => m ? `<span class="pill" style="--c:${moodVar(m)}">${esc(m)}</span>` : "";
-const OUT_COLORS = ["#7c5cff", "#4f7cff", "#3ddc97", "#ffb547", "#ff6b81", "#b18cff", "#36c5f0", "#8b90a7"];
+const OUT_COLORS = ["#f2b544", "#e39b2d", "#4ccb8a", "#f08a3c", "#ef6672", "#9aa8ff", "#36c5f0", "#8d99ae"];
 const when = id => { const m = /call_(\d{4})(\d\d)(\d\d)_(\d\d)(\d\d)(\d\d)/.exec(id);
   return m ? `${m[2]}/${m[3]} ${m[4]}:${m[5]}` : id; };
 let selected = null, lastKey = "";
@@ -333,6 +334,69 @@ async function delCall(id) {
 
 load();
 setInterval(load, 4000);
+</script>
+<script>fetch("/api/auth/me").then(r=>r.json()).then(j=>{const r=j.user&&j.user.role;if(r&&r!=="owner"&&r!=="admin")document.querySelectorAll("a[href]").forEach(a=>{const h=a.getAttribute("href");if(h.startsWith("/")&&!["/","/dashboard","/reports"].includes(h))a.remove();});}).catch(()=>{});</script>
+<canvas id="aibg" aria-hidden="true"></canvas>
+<script>
+/* Live AI background: a drifting neural network. Nodes pulse, nearby nodes link up,
+   and bright signals travel along the links like data moving through a brain. */
+(function () {
+  const cv = document.getElementById("aibg"); if (!cv) return;
+  const ctx = cv.getContext("2d");
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const COLORS = ["56,216,255", "167,123,255", "90,140,255", "240,122,58"];
+  let W, H, dpr, nodes = [], pulses = [], last = 0;
+  function size() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = cv.width = innerWidth * dpr; H = cv.height = innerHeight * dpr;
+    const n = Math.round(Math.min(170, (innerWidth * innerHeight) / 9000));
+    nodes = Array.from({ length: n }, () => ({
+      x: Math.random() * W, y: Math.random() * H,
+      vx: (Math.random() - .5) * .25 * dpr, vy: (Math.random() - .5) * .25 * dpr,
+      r: (Math.random() * 2.2 + 1.4) * dpr, c: COLORS[Math.random() < .12 ? 3 : Math.floor(Math.random() * 3)],
+      ph: Math.random() * Math.PI * 2
+    }));
+  }
+  function frame(t) {
+    if (!still) requestAnimationFrame(frame);
+    if (t - last < 33 && !still) return;            // ~30 fps is plenty for a background
+    last = t;
+    ctx.clearRect(0, 0, W, H);
+    const link = 170 * dpr;
+    for (const a of nodes) {
+      a.x += a.vx; a.y += a.vy;
+      if (a.x < 0 || a.x > W) a.vx *= -1;
+      if (a.y < 0 || a.y > H) a.vy *= -1;
+    }
+    for (let i = 0; i < nodes.length; i++) {
+      const a = nodes[i];
+      for (let j = i + 1; j < nodes.length; j++) {
+        const b = nodes[j], dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy);
+        if (d < link) {
+          ctx.strokeStyle = `rgba(${a.c},${(1 - d / link) * .6})`;
+          ctx.lineWidth = dpr * .8;
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+          if (!still && Math.random() < .002) pulses.push({ a, b, p: 0 });
+        }
+      }
+    }
+    for (const n of nodes) {
+      const g = .55 + .45 * Math.sin(t / 900 + n.ph);
+      ctx.fillStyle = `rgba(${n.c},${.32 * g})`;
+      ctx.beginPath(); ctx.arc(n.x, n.y, n.r * 3.2, 0, 7); ctx.fill();
+      ctx.fillStyle = `rgba(${n.c},${.6 + .4 * g})`;
+      ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, 7); ctx.fill();
+    }
+    pulses = pulses.filter(s => (s.p += .025) < 1);
+    for (const s of pulses) {
+      const x = s.a.x + (s.b.x - s.a.x) * s.p, y = s.a.y + (s.b.y - s.a.y) * s.p;
+      ctx.fillStyle = "rgba(220,250,255,.95)"; ctx.shadowColor = `rgb(${s.a.c})`; ctx.shadowBlur = 12 * dpr;
+      ctx.beginPath(); ctx.arc(x, y, 2 * dpr, 0, 7); ctx.fill(); ctx.shadowBlur = 0;
+    }
+  }
+  addEventListener("resize", size);
+  size(); requestAnimationFrame(frame);
+})();
 </script>
 </body>
 </html>

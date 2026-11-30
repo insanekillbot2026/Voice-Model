@@ -15,6 +15,7 @@ asr:
   language: en
   compute_type: auto      # auto | int8 (CPU) | float16 (GPU)
   cpu_threads: 2          # = physical cores; 0 lets the library use every hyper-thread, which was ~25% slower here
+  workers: 1              # callers transcribed at the same time (server with many bots: cpu_threads 1, workers = number of bots)
 
 # ---- text sentiment (optional: adds accuracy, adds ~0.2 s per turn) ----
 sentiment:
@@ -56,7 +57,7 @@ telephony:
   port: 7788              # AudioSocket port; hosted dialer wolfvisionbpo.i5.tel (167.235.140.59) connects to
                           # 169.58.56.181:7788 (this server) via the atlasbots carrier (telephony/carrier_atlasbots.conf)
   barge_in: true          # caller can interrupt the agent on phone calls (goodbye lines always play to the end)
-  max_call_seconds: 75  # the bot ends its part of a call after this long (transfers are not cut); 0 = no limit
+  max_call_seconds: 55  # the bot ends its part of a call after this long (transfers are not cut); 0 = no limit
   barge_in_ms: 800      # how long the caller must talk over the agent before it stops (higher = fewer false stops)
   realtime_report_url: https://wolfvisionbpo.i5.tel/vicidial/realtime_report.php?RR=4&DB=0&group=AUTOWAR   # shown live on the Reports page
   ring_hangup_ms: 800     # hang up when a ringing tone plays this long before anyone speaks; 0 = off
@@ -80,7 +81,7 @@ telephony:
   transfer:
     enabled: true
     did: "8601"           # VICIdial DID routed to the closer in-group your live agents take calls from
-    ingroup: AI_CLOSER    # informational: the in-group that DID routes to (shown on the dashboard)
+    ingroup: AIXFER       # closers' in-group: the dialer moves qualified callers here (ra_call_control), freeing the bot
     caller_id_name: AI-QUALIFIED   # shown on the live agent's screen so they know the AI pre-qualified the call
     outcomes:             # call outcomes that go to a live agent; anything else hangs up
       - transferred to specialist

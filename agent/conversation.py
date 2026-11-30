@@ -128,6 +128,9 @@ class Conversation:
 
     # ---------------- live microphone call ----------------
     def run_live(self):
+        if self.mic is None or self.assessor is None:
+            raise RuntimeError("run_live needs a microphone and an assessor")
+        mic, assessor = self.mic, self.assessor
         a_cfg = self.cfg["audio"]
         log = CallLog(self.cfg["logs"]["dir"], self.cfg["logs"]["save_audio"])
         script = self.new_script(log.call_id)
@@ -137,14 +140,14 @@ class Conversation:
             heard = self._speak(script.greeting(), log, listen_for_barge_in=a_cfg["barge_in"])
             while not script.ended:
                 print("\n🎧 listening...", end="", flush=True)
-                y = self.mic.listen(timeout=a_cfg["no_answer_seconds"], initial=heard,
+                y = mic.listen(timeout=a_cfg["no_answer_seconds"], initial=heard,
                                     on_speech_start=lambda: print(" 🔴 customer speaking...", end="", flush=True))
                 heard = None
                 if y is None:
                     a = {"transcript": "", "state": "neutral", "confidence": 0.0, "state_scores": {}}
                 else:
                     print(" ⏳ thinking...", end="", flush=True)
-                    a = self.assessor.assess(y)
+                    a = assessor.assess(y)
                 a = self._apply_call_rules(a, history)
                 history.append(a)
                 print_customer(a)
@@ -162,6 +165,9 @@ class Conversation:
     # ---------------- test with recorded customer turns ----------------
     def run_files(self, paths, play=False):
         from .tts import load_audio
+        if self.assessor is None:
+            raise RuntimeError("run_files needs an assessor")
+        assessor = self.assessor
         log = CallLog(self.cfg["logs"]["dir"], self.cfg["logs"]["save_audio"])
         script = self.new_script(log.call_id)
         history, reply = [], None
@@ -171,7 +177,7 @@ class Conversation:
             if script.ended:
                 break
             y = load_audio(p, 16000)
-            a = self._apply_call_rules(self.assessor.assess(y), history)
+            a = self._apply_call_rules(assessor.assess(y), history)
             history.append(a)
             print(f"\n   ({os.path.basename(p)})", end="")
             print_customer(a)

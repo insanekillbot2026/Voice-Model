@@ -25,6 +25,40 @@ def load_audio(path, sr):
     return y.astype(np.float32)
 
 
+def _load_extra(json_path):
+    """Our own optional keys in a piper voice's .onnx.json:
+    "sentence_silence": seconds of pause between sentences (like piper's --sentence-silence);
+    "eq": soften a harsh voice, e.g. {"presence_hz": 3200, "presence_db": -5, "presence_q": 1.0, "lowpass_hz": 7000}."""
+    import json
+    try:
+        with open(json_path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _apply_eq(path, eq):
+    import soundfile as sf
+    from scipy.signal import butter, lfilter
+    y, sr = sf.read(path, dtype="float32")
+    if eq.get("presence_db"):                     # RBJ peaking filter: cut the pinched/nasal band
+        f0, q = eq.get("presence_hz", 3200), eq.get("presence_q", 1.0)
+        A = 10 ** (eq["presence_db"] / 40)
+        w = 2 * np.pi * f0 / sr
+        al = np.sin(w) / (2 * q)
+        b = [1 + al * A, -2 * np.cos(w), 1 - al * A]
+        a = [1 + al / A, -2 * np.cos(w), 1 - al / A]
+        y = lfilter(np.array(b) / a[0], np.array(a) / a[0], y)
+    if eq.get("lowpass_hz") and eq["lowpass_hz"] < sr / 2:
+        b, a = butter(2, eq["lowpass_hz"] / (sr / 2))
+        y = lfilter(b, a, y)
+    peak = np.abs(y).max()
+    target = float(eq.get("peak", 0.7))           # ~-3 dBFS: headroom so phone codecs/carriers don't distort
+    if peak > target:
+        y = y * (target / peak)
+    sf.write(path, y.astype(np.float32), sr, subtype="PCM_16")
+
+
 class Voice:
     def __init__(self, engine="edge", voice="en-US-GuyNeural", rate="+0%",
                  recorded_lines_dir=None, cache_dir="cache/tts"):
@@ -56,8 +90,29 @@ class Voice:
         from piper import PiperVoice
         if self._piper_voice is None:
             self._piper_voice = PiperVoice.load(os.path.join(PIPER_DIR, self.voice + ".onnx"))
+            extra = _load_extra(os.path.join(PIPER_DIR, self.voice + ".onnx.json"))
+            self._piper_eq = extra.get("eq") or None
+            self._piper_gap = float(extra.get("sentence_silence") or 0)   # like piper's --sentence-silence
         with wave.open(path, "wb") as wf:
-            self._piper_voice.synthesize_wav(text, wf)
+            first = True
+            for chunk in self._piper_voice.synthesize(text):
+                if first:
+                    wf.setframerate(chunk.sample_rate)
+                    wf.setsampwidth(chunk.sample_width)
+                    wf.setnchannels(chunk.sample_channels)
+                else:
+                    wf.writeframes(b"\0" * (int(self._piper_gap * chunk.sample_rate)
+                                            * chunk.sample_width * chunk.sample_channels))
+                first = False
+                a = np.frombuffer(chunk.audio_int16_bytes, dtype=np.int16).astype(np.float32)
+                n = min(int(0.015 * chunk.sample_rate), len(a) // 4)   # 15 ms fades: no click at the pause
+                if n > 0:
+                    ramp = np.linspace(0.0, 1.0, n, dtype=np.float32)
+                    a[:n] *= ramp
+                    a[-n:] *= ramp[::-1]
+                wf.writeframes(a.astype(np.int16).tobytes())
+        if self._piper_eq:
+            _apply_eq(path, self._piper_eq)
 
     def _gtts(self, text, path):
         from gtts import gTTS
@@ -88,6 +143,22 @@ class Voice:
                 last = e
         raise RuntimeError(f"No text-to-speech engine worked: {last}")
 
+    def _settings_tag(self):
+        """For piper voices with our own settings (eq / sentence_silence): a fingerprint of the voice's
+        .onnx.json, so changing its settings makes fresh audio instead of replaying old cached files."""
+        if self.engine != "piper":
+            return ""
+        if not hasattr(self, "_tag"):
+            self._tag = ""
+            try:
+                with open(os.path.join(PIPER_DIR, self.voice + ".onnx.json"), "rb") as f:
+                    raw = f.read()
+                if b'"eq"' in raw or b'"sentence_silence"' in raw:
+                    self._tag = "#" + hashlib.md5(raw).hexdigest()[:8]
+            except OSError:
+                pass
+        return self._tag
+
     # ---- public ----
     def recorded(self, key):
         if not key or not self.recorded_dir or not os.path.isdir(self.recorded_dir):
@@ -105,7 +176,7 @@ class Voice:
     def sentence(self, key, text):
         """Audio for one sentence: your recording if there is one, otherwise cached TTS."""
         rec = self.recorded(key)
-        mem_key = rec or f"{self.engine}|{self.voice}|{self.rate}|{text}"
+        mem_key = rec or f"{self.engine}|{self.voice}{self._settings_tag()}|{self.rate}|{text}"
         if mem_key in self._mem:
             return self._mem[mem_key]
         if rec:

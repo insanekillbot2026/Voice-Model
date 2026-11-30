@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Server load</title>
+<link rel="stylesheet" href="/app.css">
+<style>
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 18px; }
+  .chart { width: 100%; height: 170px; display: block; }
+  .chart .grid line { stroke: rgba(110,170,255,.12); }
+  .chart text { fill: var(--muted); font-size: 11px; }
+  .legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--muted); margin: -6px 0 8px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .meter { height: 8px; border-radius: 99px; background: rgba(255,255,255,.07); overflow: hidden; margin-top: 10px; }
+  .meter b { display: block; height: 100%; border-radius: 99px; background: var(--c); box-shadow: 0 0 10px var(--c); transition: width .6s; }
+  .tile .v small { font-size: 15px; font-weight: 600; color: var(--muted); margin-left: 4px; }
+  .live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--good); box-shadow: 0 0 8px var(--good); }
+  td.num, th.num { text-align: right; }
+  .rate { display: inline-block; min-width: 54px; }
+  .health { display: flex; gap: 10px; flex-wrap: wrap; }
+  @media (max-width: 980px) { .row2 { grid-template-columns: 1fr; } }
+</style>
+</head><body>
+<header>
+  <h1>Voice Agent</h1>
+  <nav><a href="/dashboard">Dashboard</a><a href="/reports">Reports</a><a href="/server" class="on">Server</a><a href="/talk">Talk to agent</a><a href="/flow">Call flow</a><a href="/dialer">Dialer</a><a href="/bots">Bots</a><a href="/users">Users</a><a href="/" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>location.href='/');return false">Log out</a></nav>
+  <div class="status" id="stamp">connecting…</div>
+</header>
+<main>
+  <div class="grid tiles">
+    <div class="panel tile" style="--c:var(--cyan)"><div class="k"><span class="ic">⚙</span>Processor</div>
+      <div class="v" id="cpu">–</div><div class="sub" id="cpuSub">–</div><div class="meter"><b id="cpuBar" style="width:0"></b></div></div>
+    <div class="panel tile" style="--c:var(--violet)"><div class="k"><span class="ic">▤</span>Memory</div>
+      <div class="v" id="mem">–</div><div class="sub" id="memSub">–</div><div class="meter"><b id="memBar" style="width:0"></b></div></div>
+    <div class="panel tile" style="--c:var(--good)"><div class="k"><span class="ic">☎</span>Calls right now</div>
+      <div class="v" id="calls">–</div><div class="sub" id="callsSub">–</div></div>
+    <div class="panel tile" style="--c:var(--accent)"><div class="k"><span class="ic">🎙</span>Speech recognition</div>
+      <div class="v" id="asr">–</div><div class="sub" id="asrSub">–</div><div class="meter"><b id="asrBar" style="width:0"></b></div></div>
+  </div>
+
+  <div class="row2">
+    <div class="panel"><h2>Processor and memory, last 30 minutes</h2>
+      <div class="legend"><span><i style="background:var(--cyan)"></i>Processor %</span><span><i style="background:var(--violet)"></i>Memory %</span></div>
+      <svg class="chart" id="chLoad" viewBox="0 0 600 170" preserveAspectRatio="none" role="img" aria-label="Processor and memory use over the last 30 minutes"></svg></div>
+    <div class="panel"><h2>Calls, last 30 minutes</h2>
+      <div class="legend"><span><i style="background:var(--good)"></i>Bot calls</span><span><i style="background:var(--warn)"></i>Phone lines in use</span></div>
+      <svg class="chart" id="chCalls" viewBox="0 0 600 170" preserveAspectRatio="none" role="img" aria-label="Calls over the last 30 minutes"></svg></div>
+  </div>
+
+  <div class="grid tiles">
+    <div class="panel tile" style="--c:var(--good)"><div class="k"><span class="ic">✓</span>Calls today</div><div class="v" id="tCalls">–</div><div class="sub" id="tCallsSub">–</div></div>
+    <div class="panel tile" style="--c:var(--accent)"><div class="k"><span class="ic">⇄</span>Sent to closers today</div><div class="v" id="tXfer">–</div><div class="sub" id="tXferSub">–</div></div>
+    <div class="panel tile" style="--c:var(--cyan)"><div class="k"><span class="ic">⇅</span>Network</div><div class="v" id="net">–</div><div class="sub" id="netSub">–</div></div>
+    <div class="panel tile" style="--c:var(--warn)"><div class="k"><span class="ic">💾</span>Disk</div><div class="v" id="disk">–</div><div class="sub" id="diskSub">–</div><div class="meter"><b id="diskBar" style="width:0"></b></div></div>
+  </div>
+
+  <div class="row2">
+    <div class="panel"><h2>Bots today <span class="badge" id="botCount">0</span></h2>
+      <div class="scroll"><table><thead><tr><th>Bot</th><th>Now</th><th class="num">Calls</th><th class="num">To closers</th><th class="num">Rate</th><th class="num">Avg length</th><th>Last call</th></tr></thead>
+      <tbody id="bots"><tr><td colspan="7" class="empty">Loading…</td></tr></tbody></table></div></div>
+    <div class="panel"><h2>Live calls <span class="badge" id="liveCount">0</span></h2>
+      <div class="scroll"><table><thead><tr><th>Bot</th><th>Phone</th><th>Step</th><th class="num">Turns</th><th class="num">Length</th></tr></thead>
+      <tbody id="live"><tr><td colspan="5" class="empty">No calls right now.</td></tr></tbody></table></div>
+      <h2 style="margin-top:22px">How today's calls ended</h2><div id="outcomes"></div></div>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const gb = b => (b / 1073741824).toFixed(1) + " GB";
+const mbps = b => b >= 1e6 ? (b / 1e6).toFixed(1) + " Mbit/s" : (b / 1e3).toFixed(0) + " kbit/s";
+const dur = s => { s = Math.round(s || 0); return s >= 60 ? Math.floor(s / 60) + "m " + (s % 60) + "s" : s + "s"; };
+const upt = s => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (d ? d + "d " : "") + h + "h " + m + "m"; };
+const tm = cid => { const m = /call_\d{8}_(\d\d)(\d\d)(\d\d)/.exec(cid || ""); return m ? `${m[1]}:${m[2]}:${m[3]}` : "–"; };
+const level = p => p >= 85 ? "var(--bad)" : p >= 65 ? "var(--warn)" : null;
+function meter(id, pct, base) { const b = $(id); b.style.width = Math.min(100, pct) + "%"; b.style.setProperty("--c", level(pct) || base); }
+
+function chart(svg, series, maxFixed) {
+  const W = 600, H = 170, L = 30, B = 18, T = 6;
+  const n = Math.max(...series.map(s => s.values.length), 2);
+  const max = maxFixed || Math.max(4, ...series.flatMap(s => s.values)) * 1.15;
+  const x = i => L + (W - L - 4) * i / (n - 1), y = v => T + (H - T - B) * (1 - v / max);
+  let g = '<g class="grid">';
+  for (let k = 0; k <= 4; k++) { const v = max * k / 4, yy = y(v);
+    g += `<line x1="${L}" x2="${W}" y1="${yy}" y2="${yy}"/><text x="${L - 6}" y="${yy + 4}" text-anchor="end">${Math.round(v)}</text>`; }
+  g += `</g><text x="${L}" y="${H - 3}">30 min ago</text><text x="${W - 4}" y="${H - 3}" text-anchor="end">now</text>`;
+  for (const s of series) {
+    if (s.values.length < 2) continue;
+    const pts = s.values.map((v, i) => `${x(i + n - s.values.length).toFixed(1)},${y(v ?? 0).toFixed(1)}`);
+    g += `<path d="M${pts[0]} L${pts.slice(1).join(" L")} L${x(n - 1)},${y(0)} L${x(n - s.values.length)},${y(0)} Z" fill="${s.color}" opacity=".12"/>`;
+    g += `<polyline points="${pts.join(" ")}" fill="none" stroke="${s.color}" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+  }
+  svg.innerHTML = g;
+}
+
+async function tick() {
+  let d;
+  try {
+    const r = await fetch("/api/server", { cache: "no-store" });
+    if (r.status === 401 || r.status === 403) { location.href = "/"; return; }
+    d = await r.json();
+  } catch (e) { $("stamp").textContent = "can't reach the server"; return; }
+  const n = d.now, memPct = 100 * n.mem_used / n.mem_total, diskPct = 100 * n.disk_used / n.disk_total;
+  $("stamp").innerHTML = `<span class="live-dot"></span>&nbsp; up ${upt(d.uptime_s)} · ${new Date().toLocaleTimeString()}`;
+  $("cpu").innerHTML = `${n.cpu.toFixed(0)}<small>%</small>`;
+  $("cpuSub").textContent = `${n.cores} cores · load ${n.load.map(v => v.toFixed(2)).join(" / ")}`;
+  meter("cpuBar", n.cpu, "var(--cyan)");
+  $("mem").innerHTML = `${memPct.toFixed(0)}<small>%</small>`;
+  $("memSub").textContent = `${gb(n.mem_used)} of ${gb(n.mem_total)}`;
+  meter("memBar", memPct, "var(--violet)");
+  $("calls").textContent = n.bot_calls;
+  $("callsSub").textContent = `bots talking · ${n.asterisk_calls ?? "?"} phone lines in use`;
+  const sp = d.speech || {};
+  const busy = n.asr_busy ?? sp.busy_now ?? 0, workers = n.asr_workers ?? sp.workers ?? 1;
+  $("asr").innerHTML = `${busy}<small>of ${workers} busy</small>`;
+  $("asrSub").textContent = sp.turns ? `reply delay ${(sp.reply_delay_p95 ?? 0).toFixed(2)}s (95%) · ${sp.turns} turns in 10 min` : "no caller turns in the last 10 minutes";
+  meter("asrBar", 100 * busy / workers, "var(--accent)");
+  $("net").textContent = mbps(n.rx_bps + n.tx_bps);
+  $("netSub").textContent = `in ${mbps(n.rx_bps)} · out ${mbps(n.tx_bps)}`;
+  $("disk").innerHTML = `${diskPct.toFixed(0)}<small>%</small>`;
+  $("diskSub").textContent = `${gb(n.disk_used)} of ${gb(n.disk_total)}`;
+  meter("diskBar", diskPct, "var(--warn)");
+
+  const h = d.history || [];
+  chart($("chLoad"), [{ values: h.map(p => p.cpu), color: "#38d8ff" }, { values: h.map(p => 100 * p.mem_used / p.mem_total), color: "#a77bff" }], 100);
+  chart($("chCalls"), [{ values: h.map(p => p.bot_calls), color: "#3ddc97" }, { values: h.map(p => p.asterisk_calls ?? 0), color: "#ffb547" }]);
+
+  const t = d.today.total, rate = t.calls ? 100 * t.transfers / t.calls : 0;
+  $("tCalls").textContent = t.calls;
+  $("tCallsSub").textContent = t.calls ? `average ${dur(t.seconds / t.calls)} per call` : "no calls yet today";
+  $("tXfer").innerHTML = `${t.transfers}<small>${rate.toFixed(1)}%</small>`;
+  $("tXferSub").textContent = "of today's calls qualified";
+
+  const live = d.live || [], byBot = {};
+  live.forEach(c => byBot[c.agent] = c);
+  const names = Object.keys(d.today.bots).filter(k => k !== "browser").sort();
+  live.forEach(c => { if (c.agent && !names.includes(c.agent)) names.push(c.agent); });
+  $("botCount").textContent = names.length;
+  $("bots").innerHTML = names.length ? names.map(k => {
+    const b = d.today.bots[k] || { calls: 0, transfers: 0, seconds: 0, last: "" }, on = byBot[k];
+    const r = b.calls ? 100 * b.transfers / b.calls : 0;
+    return `<tr><td><b>${esc(k)}</b></td><td>${on ? `<span class="pill" style="--c:var(--good)">on a call ${dur(on.seconds)}</span>` : '<span class="pill">waiting</span>'}</td>
+      <td class="num">${b.calls}</td><td class="num">${b.transfers}</td><td class="num"><span class="rate">${r.toFixed(0)}%</span></td>
+      <td class="num">${b.calls ? dur(b.seconds / b.calls) : "–"}</td><td>${tm(b.last)}</td></tr>`;
+  }).join("") : '<tr><td colspan="7" class="empty">No bot calls yet today.</td></tr>';
+
+  $("liveCount").textContent = live.length;
+  $("live").innerHTML = live.length ? live.sort((a, b) => b.seconds - a.seconds).map(c => `<tr><td><b>${esc(c.agent || "browser")}</b></td><td>${esc(c.phone)}</td>
+      <td>${esc(c.stage)}</td><td class="num">${c.turns}</td><td class="num">${dur(c.seconds)}</td></tr>`).join("")
+    : '<tr><td colspan="5" class="empty">No calls right now.</td></tr>';
+
+  const oc = Object.entries(t.outcomes).sort((a, b) => b[1] - a[1]), top = oc.length ? oc[0][1] : 1;
+  const col = o => /transfer/.test(o) ? "var(--good)" : /no vehicle|not interested|do not call/.test(o) ? "var(--bad)" : /time|hung|no one|machine/.test(o) ? "var(--warn)" : "var(--cyan)";
+  $("outcomes").innerHTML = oc.length ? oc.map(([o, c]) => `<div class="bar" style="--c:${col(o)}"><span class="name" style="width:190px">${esc(o)}</span>
+      <span class="track"><span class="fill" style="display:block;width:${100 * c / top}%"></span></span><span class="num">${c}</span></div>`).join("")
+    : '<div class="empty">No calls yet today.</div>';
+}
+tick(); setInterval(tick, 5000);
+</script>
+<canvas id="aibg" aria-hidden="true"></canvas>
+<script>
+/* Live AI background: a drifting neural network. Nodes pulse, nearby nodes link up,
+   and bright signals travel along the links like data moving through a brain. */
+(function () {
+  const cv = document.getElementById("aibg"); if (!cv) return;
+  const ctx = cv.getContext("2d");
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const COLORS = ["56,216,255", "167,123,255", "90,140,255", "240,122,58"];
+  let W, H, dpr, nodes = [], pulses = [], last = 0;
+  function size() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = cv.width = innerWidth * dpr; H = cv.height = innerHeight * dpr;
+    const n = Math.round(Math.min(170, (innerWidth * innerHeight) / 9000));
+    nodes = Array.from({ length: n }, () => ({
+      x: Math.random() * W, y: Math.random() * H,
+      vx: (Math.random() - .5) * .25 * dpr, vy: (Math.random() - .5) * .25 * dpr,
+      r: (Math.random() * 2.2 + 1.4) * dpr, c: COLORS[Math.random() < .12 ? 3 : Math.floor(Math.random() * 3)],
+      ph: Math.random() * Math.PI * 2
+    }));
+  }
+  function frame(t) {
+    if (!still) requestAnimationFrame(frame);
+    if (t - last < 33 && !still) return;            // ~30 fps is plenty for a background
+    last = t;
+    ctx.clearRect(0, 0, W, H);
+    const link = 170 * dpr;
+    for (const a of nodes) {
+      a.x += a.vx; a.y += a.vy;
+      if (a.x < 0 || a.x > W) a.vx *= -1;
+      if (a.y < 0 || a.y > H) a.vy *= -1;
+    }
+    for (let i = 0; i < nodes.length; i++) {
+      const a = nodes[i];
+      for (let j = i + 1; j < nodes.length; j++) {
+        const b = nodes[j], dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy);
+        if (d < link) {
+          ctx.strokeStyle = `rgba(${a.c},${(1 - d / link) * .6})`;
+          ctx.lineWidth = dpr * .8;
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+          if (!still && Math.random() < .002) pulses.push({ a, b, p: 0 });
+        }
+      }
+    }
+    for (const n of nodes) {
+      const g = .55 + .45 * Math.sin(t / 900 + n.ph);
+      ctx.fillStyle = `rgba(${n.c},${.32 * g})`;
+      ctx.beginPath(); ctx.arc(n.x, n.y, n.r * 3.2, 0, 7); ctx.fill();
+      ctx.fillStyle = `rgba(${n.c},${.6 + .4 * g})`;
+      ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, 7); ctx.fill();
+    }
+    pulses = pulses.filter(s => (s.p += .025) < 1);
+    for (const s of pulses) {
+      const x = s.a.x + (s.b.x - s.a.x) * s.p, y = s.a.y + (s.b.y - s.a.y) * s.p;
+      ctx.fillStyle = "rgba(220,250,255,.95)"; ctx.shadowColor = `rgb(${s.a.c})`; ctx.shadowBlur = 12 * dpr;
+      ctx.beginPath(); ctx.arc(x, y, 2 * dpr, 0, 7); ctx.fill(); ctx.shadowBlur = 0;
+    }
+  }
+  addEventListener("resize", size);
+  size(); requestAnimationFrame(frame);
+})();
+</script>
+</body></html>

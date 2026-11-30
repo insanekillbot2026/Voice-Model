@@ -9,7 +9,7 @@ PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULTS = {
     "model": {"emotion_model_dir": "models/customer_state_model", "device": "auto", "mood_wait_ms": 600,
               "mood": "background", "keep_in_memory": True},
-    "asr": {"model": "base.en", "language": "en", "compute_type": "auto", "cpu_threads": 0},
+    "asr": {"model": "base.en", "language": "en", "compute_type": "auto", "cpu_threads": 0, "workers": 1},
     "sentiment": {"enabled": False, "model": "cardiffnlp/twitter-roberta-base-sentiment-latest"},
     "tts": {"engine": "edge", "voice": "en-US-GuyNeural", "rate": "+0%",
             "recorded_lines_dir": "recordings", "cache_dir": "cache/tts"},

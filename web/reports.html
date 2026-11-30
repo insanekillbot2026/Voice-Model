@@ -56,13 +56,13 @@
   .codepill { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--bg2); border: 1px solid var(--line); }
   audio.inline { height: 28px; width: 190px; vertical-align: middle; filter: invert(.88) hue-rotate(200deg); opacity: .85; }
   .tip { position: fixed; pointer-events: none; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px;
-    padding: 6px 10px; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.4); display: none; z-index: 20; }
+    padding: 6px 10px; font-size: 12px; box-shadow: 0 8px 24px rgba(31,42,92,.18); display: none; z-index: 20; }
 </style>
 </head>
 <body>
 <header>
   <h1>Voice Agent</h1>
-  <nav><a href="/dashboard">Dashboard</a><a href="/reports" class="on">Reports</a><a href="/talk">Talk to agent</a><a href="/flow">Call flow</a><a href="/dialer">Dialer</a><a href="/bots">Bots</a><a href="/users">Users</a><a href="/" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>location.href='/');return false">Log out</a></nav>
+  <nav><a href="/dashboard">Dashboard</a><a href="/reports" class="on">Reports</a><a href="/server">Server</a><a href="/talk">Talk to agent</a><a href="/flow">Call flow</a><a href="/dialer">Dialer</a><a href="/bots">Bots</a><a href="/users">Users</a><a href="/" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>location.href='/');return false">Log out</a></nav>
   <div class="status" id="status">…</div>
 </header>
 <main>
@@ -85,6 +85,7 @@
       <div style="display:inline-block"><label for="to">To</label><input type="datetime-local" id="to"></div>
     </div>
     <div><label for="campaign">Campaign</label><select id="campaign"><option value="">All</option></select></div>
+    <div><label for="fbot">Bot</label><select id="fbot"><option value="">All</option></select></div>
     <div><label for="fstatus">Status</label><select id="fstatus"><option value="">All</option></select></div>
     <div><label for="source">Source</label><select id="source"><option value="">All</option><option value="phone">Phone (dialer)</option><option value="browser">Browser tests</option></select></div>
     <div><label for="every">Auto-refresh</label><select id="every"><option value="0">Off</option><option value="10" selected>Every 10s</option><option value="30">Every 30s</option><option value="60">Every 1 min</option></select></div>
@@ -93,9 +94,38 @@
   </div>
 
   <div class="panel jump"><span>Jump to:</span>
-    <a href="#realtime">VICIdial live</a><a href="#dispo">Dispositions</a><a href="#perf">Bot performance</a><a href="#ops">Live operations</a><a href="#hourly">Calls by hour</a>
+    <a href="#numsearch">Search number</a><a href="#perbot">Per bot</a><a href="#realtime">VICIdial live</a><a href="#dispo">Dispositions</a><a href="#perf">Bot performance</a><a href="#ops">Live operations</a><a href="#hourly">Calls by hour</a>
     <a href="#camp">Per campaign</a><a href="#server">Per server</a><a href="#closers">Closers</a><a href="#cdr">Call records</a><a href="#csv">CSV export</a>
   </div>
+
+  <section class="panel" id="numsearch">
+    <h2>Search by number <span class="badge" id="nsCount">0</span></h2>
+    <div class="cdr-f">
+      <input id="nsVal" placeholder="Phone number (all time, any part of it)" inputmode="tel">
+      <button class="primary" id="nsGo">Search</button>
+      <a id="nsZip" style="display:none"><button>⬇ Download all recordings (.zip)</button></a>
+      <span class="muted" id="nsState" style="font-size:12px"></span>
+    </div>
+    <div class="scroll"><table id="nsTable"></table></div>
+  </section>
+
+  <section class="panel" id="perbot">
+    <h2>Per bot <span class="badge" id="pbCount">0</span></h2>
+    <div class="sub">Each bot's calls in the selected period, and what it is doing right now. Click a bot to filter the whole report to it; click again to show all.</div>
+    <div id="pbCards" class="pb"></div>
+  </section>
+  <style>
+    .pb { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:12px; }
+    .pb .bot { text-align:left; border:1px solid var(--line); border-radius:10px; padding:12px; background:none; color:inherit; font:inherit; cursor:pointer; }
+    .pb .bot.on { outline:2px solid var(--accent, #e39b2d); }
+    .pb .hd { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+    .pb .hd b { font-size:15px; } .pb .hd small { opacity:.65; }
+    .pb .st { font-size:12px; margin:6px 0 8px; min-height:16px; }
+    .pb .st i { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+    .pb .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; font-size:12px; }
+    .pb .grid div b { display:block; font-size:16px; }
+    .pb .ft { font-size:11px; opacity:.65; margin-top:8px; }
+  </style>
 
   <section class="panel" id="realtime">
     <h2>VICIdial real-time report</h2>
@@ -214,6 +244,10 @@ async function load() {
   data = await r.json();
   const camps = [...new Set(data.rows.map(x => x.campaign).filter(Boolean))].sort(), cur = $("campaign").value;
   $("campaign").innerHTML = `<option value="">All</option>` + camps.map(c => `<option ${c === cur ? "selected" : ""}>${esc(c)}</option>`).join("");
+  const bots = [...new Set(data.rows.map(x => x.agent).filter(Boolean))].sort(), curB = $("fbot").value;
+  if (curB && !bots.includes(curB)) bots.push(curB);
+  $("fbot").innerHTML = `<option value="">All</option>` + bots.map(b => `<option value="${esc(b)}" ${b === curB ? "selected" : ""}>${esc(botLabel(b))}</option>`).join("");
+  try { live = ((await fetch("/api/stats").then(r => r.json())).live || []).filter(c => c.source === "phone"); } catch { live = []; }
   const codes = [...new Set(data.rows.map(x => x.code))], curS = $("fstatus").value;
   const ordered = Object.keys(CODES).filter(c => codes.includes(c)).concat(codes.filter(c => !CODES[c]).sort());
   if (curS && !ordered.includes(curS)) ordered.push(curS);
@@ -224,11 +258,40 @@ async function load() {
 }
 
 const isXfer = x => data.transfer_outcomes.includes(x.outcome);
+let live = [];
+const botLabel = a => { const r = data.rows.find(x => x.agent === a && x.bot_name); return r ? `${r.bot_name} (${a})` : a; };
+
+// one card per bot: live status + its numbers for the period (campaign/source/status filters apply, the bot filter doesn't)
+function drawBots(base) {
+  const by = {};
+  base.forEach(x => { if (x.agent) (by[x.agent] = by[x.agent] || []).push(x); });
+  live.forEach(c => { if (c.agent && !by[c.agent]) by[c.agent] = []; });
+  const ks = Object.keys(by).sort((a, b) => a.length - b.length || a.localeCompare(b)), sel = $("fbot").value;
+  $("pbCount").textContent = ks.length;
+  $("pbCards").innerHTML = ks.map(a => {
+    const g = by[a], t = g.length, c = code => g.filter(x => x.code === code).length, xf = g.filter(isXfer).length;
+    const timed = g.filter(x => x.seconds > 0), avg = timed.length ? Math.round(timed.reduce((s, x) => s + x.seconds, 0) / timed.length) : 0;
+    const now = live.filter(l => l.agent === a), last = g.reduce((m, x) => x.time > m ? x.time : m, "");
+    const name = (g.find(x => x.bot_name) || {}).bot_name || "", voice = (g[0] || {}).voice || "";
+    const st = now.length ? `<i style="background:var(--good)"></i>On a call · ${esc(now[0].phone || "–")} · ${esc(now[0].stage || "")} · ${now[0].seconds}s`
+      : `<i style="background:var(--muted, #999)"></i>Idle${last ? " · last call " + esc(last.slice(11, 16)) : ""}`;
+    return `<button class="bot ${sel === a ? "on" : ""}" data-bot="${esc(a)}">
+      <div class="hd"><b>${esc(name || a)}</b><small>${name ? "ext " + esc(a) + " · " : ""}${esc(voice)}</small></div>
+      <div class="st">${st}</div>
+      <div class="grid"><div><b>${t}</b>calls</div><div><b>${xf}</b>transfers ${fmtPct(pct(xf, t))}</div><div><b>${dur(avg)}</b>avg length</div>
+        <div><b>${fmtPct(pct(c("HANGUP"), t))}</b>hung up</div><div><b>${fmtPct(pct(c("NOONE"), t))}</b>no one there</div><div><b>${c("DNC")}</b>do not call</div></div>
+      <div class="ft">${g.filter(x => x.turns > 0).length} customers talked · ${c("AMD")} machines · ${c("NOV")} no vehicle</div></button>`;
+  }).join("") || `<div class="empty">No bot calls in this period.</div>`;
+  document.querySelectorAll("[data-bot]").forEach(b => b.onclick = () => {
+    $("fbot").value = $("fbot").value === b.dataset.bot ? "" : b.dataset.bot; page = 0; codeFilter = ""; draw(); });
+}
 
 function draw() {
-  const camp = $("campaign").value, src = $("source").value, st = $("fstatus").value;
-  rows = data.rows.filter(x => (!camp || x.campaign === camp) && (!src || x.source === src)
+  const camp = $("campaign").value, src = $("source").value, st = $("fstatus").value, bot = $("fbot").value;
+  const base = data.rows.filter(x => (!camp || x.campaign === camp) && (!src || x.source === src)
     && (!st || (st === "__xfer" ? isXfer(x) : st === "__lost" ? !isXfer(x) : x.code === st)));
+  drawBots(base);
+  rows = base.filter(x => !bot || x.agent === bot);
   const n = rows.length, xf = rows.filter(isXfer).length;
   const timed = rows.filter(x => x.seconds > 0), avg = timed.length ? Math.round(timed.reduce((a, x) => a + x.seconds, 0) / timed.length) : 0;
   $("k-total").textContent = n.toLocaleString(); $("k-total-s").textContent = `in selected period · server time ${data.server_time?.slice(11) || ""}`;
@@ -383,10 +446,36 @@ async function ops() {
 
 $("range").onchange = () => { $("customBox").style.display = $("range").value === "custom" ? "flex" : "none"; if ($("range").value !== "custom") load(); };
 $("from").onchange = $("to").onchange = () => $("from").value && load();
-$("campaign").onchange = $("source").onchange = $("fstatus").onchange = () => { page = 0; codeFilter = ""; draw(); };
+$("campaign").onchange = $("source").onchange = $("fstatus").onchange = $("fbot").onchange =() => { page = 0; codeFilter = ""; draw(); };
 $("refresh").onclick = () => { load(); ops(); };
 $("last5").onclick = () => { $("range").value = "5"; $("customBox").style.display = "none"; load(); };
-$("fapply").onclick = () => { const v = $("fval").value.trim().toLowerCase(); colFilter = v ? { col: $("fcol").value, v } : null; page = 0; cdr(); };
+// search one phone number across all calls and download its recordings
+async function numSearch() {
+  const digits = $("nsVal").value.replace(/\D/g, "");
+  $("nsZip").style.display = "none";
+  if (digits.length < 4) { $("nsState").textContent = "Enter at least 4 digits."; $("nsTable").innerHTML = ""; $("nsCount").textContent = 0; return; }
+  $("nsState").textContent = "Searching…";
+  const all = (await fetch("/api/report").then(r => r.json())).rows || [];
+  const hits = all.filter(x => String(x.phone || "").replace(/\D/g, "").includes(digits));
+  const withAudio = hits.filter(x => x.has_audio).length;
+  $("nsCount").textContent = hits.length;
+  $("nsState").textContent = hits.length ? `${hits.length} call(s), ${withAudio} with recordings` : "No calls found for that number.";
+  if (withAudio) { $("nsZip").href = `/api/recordings.zip?phone=${digits}`; $("nsZip").style.display = ""; }
+  const name = x => (x.phone || x.call_id) + "_" + x.time.replace(/[: ]/g, "-");
+  $("nsTable").innerHTML = hits.length ? `<tr><th>Time</th><th>Phone</th><th>Status</th><th>Campaign</th><th class="num">Duration</th><th>Recording</th></tr>` +
+    hits.map(x => `<tr><td>${esc(x.time)}</td><td class="mono">${esc(x.phone)}</td>
+      <td><span class="codepill" title="${esc(x.outcome)}">${esc(x.code)}</span></td><td>${esc(x.campaign) || "–"}</td>
+      <td class="num">${x.seconds ? dur(x.seconds) : "–"}</td>
+      <td style="white-space:nowrap">${x.has_audio ? `<button data-nsplay="${esc(x.call_id)}" title="Play">▶</button>
+        <a href="/api/calls/${encodeURIComponent(x.call_id)}/recording.wav?dl=1&name=${encodeURIComponent(name(x))}" download="${esc(name(x))}.wav" title="Download"><button>⬇</button></a>`
+        : '<span class="muted">–</span>'}</td></tr>`).join("") : "";
+  document.querySelectorAll("[data-nsplay]").forEach(b => b.onclick = () => {
+    b.outerHTML = `<audio class="inline" controls autoplay src="/api/calls/${encodeURIComponent(b.dataset.nsplay)}/recording.wav"></audio>`; });
+}
+$("nsGo").onclick = numSearch;
+$("nsVal").onkeydown = e => e.key === "Enter" && numSearch();
+
+$("fapply").onclick =() => { const v = $("fval").value.trim().toLowerCase(); colFilter = v ? { col: $("fcol").value, v } : null; page = 0; cdr(); };
 $("fval").onkeydown = e => e.key === "Enter" && $("fapply").onclick();
 $("fclear").onclick = () => { $("fval").value = ""; $("cstatus").value = ""; colFilter = null; codeFilter = ""; page = 0; draw(); };
 $("cstatus").onchange = () => { page = 0; codeFilter = ""; cdr(); };
@@ -405,6 +494,69 @@ $("dl").onclick = () => {
 
 fetch("/api/stats").then(r => r.json()).then(s => { const m = s.status?.models; $("status").textContent = m === "ready" ? "● ready" : m || "…"; }).catch(() => {});
 load(); ops(); $("every").onchange();
+</script>
+<script>fetch("/api/auth/me").then(r=>r.json()).then(j=>{const r=j.user&&j.user.role;if(r&&r!=="owner"&&r!=="admin")document.querySelectorAll("a[href]").forEach(a=>{const h=a.getAttribute("href");if(h.startsWith("/")&&!["/","/dashboard","/reports"].includes(h))a.remove();});}).catch(()=>{});</script>
+<canvas id="aibg" aria-hidden="true"></canvas>
+<script>
+/* Live AI background: a drifting neural network. Nodes pulse, nearby nodes link up,
+   and bright signals travel along the links like data moving through a brain. */
+(function () {
+  const cv = document.getElementById("aibg"); if (!cv) return;
+  const ctx = cv.getContext("2d");
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const COLORS = ["56,216,255", "167,123,255", "90,140,255", "240,122,58"];
+  let W, H, dpr, nodes = [], pulses = [], last = 0;
+  function size() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = cv.width = innerWidth * dpr; H = cv.height = innerHeight * dpr;
+    const n = Math.round(Math.min(170, (innerWidth * innerHeight) / 9000));
+    nodes = Array.from({ length: n }, () => ({
+      x: Math.random() * W, y: Math.random() * H,
+      vx: (Math.random() - .5) * .25 * dpr, vy: (Math.random() - .5) * .25 * dpr,
+      r: (Math.random() * 2.2 + 1.4) * dpr, c: COLORS[Math.random() < .12 ? 3 : Math.floor(Math.random() * 3)],
+      ph: Math.random() * Math.PI * 2
+    }));
+  }
+  function frame(t) {
+    if (!still) requestAnimationFrame(frame);
+    if (t - last < 33 && !still) return;            // ~30 fps is plenty for a background
+    last = t;
+    ctx.clearRect(0, 0, W, H);
+    const link = 170 * dpr;
+    for (const a of nodes) {
+      a.x += a.vx; a.y += a.vy;
+      if (a.x < 0 || a.x > W) a.vx *= -1;
+      if (a.y < 0 || a.y > H) a.vy *= -1;
+    }
+    for (let i = 0; i < nodes.length; i++) {
+      const a = nodes[i];
+      for (let j = i + 1; j < nodes.length; j++) {
+        const b = nodes[j], dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy);
+        if (d < link) {
+          ctx.strokeStyle = `rgba(${a.c},${(1 - d / link) * .6})`;
+          ctx.lineWidth = dpr * .8;
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+          if (!still && Math.random() < .002) pulses.push({ a, b, p: 0 });
+        }
+      }
+    }
+    for (const n of nodes) {
+      const g = .55 + .45 * Math.sin(t / 900 + n.ph);
+      ctx.fillStyle = `rgba(${n.c},${.32 * g})`;
+      ctx.beginPath(); ctx.arc(n.x, n.y, n.r * 3.2, 0, 7); ctx.fill();
+      ctx.fillStyle = `rgba(${n.c},${.6 + .4 * g})`;
+      ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, 7); ctx.fill();
+    }
+    pulses = pulses.filter(s => (s.p += .025) < 1);
+    for (const s of pulses) {
+      const x = s.a.x + (s.b.x - s.a.x) * s.p, y = s.a.y + (s.b.y - s.a.y) * s.p;
+      ctx.fillStyle = "rgba(220,250,255,.95)"; ctx.shadowColor = `rgb(${s.a.c})`; ctx.shadowBlur = 12 * dpr;
+      ctx.beginPath(); ctx.arc(x, y, 2 * dpr, 0, 7); ctx.fill(); ctx.shadowBlur = 0;
+    }
+  }
+  addEventListener("resize", size);
+  size(); requestAnimationFrame(frame);
+})();
 </script>
 </body>
 </html>

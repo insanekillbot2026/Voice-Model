@@ -812,6 +812,7 @@ class App:
     VOICE_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{1,39}$")
     VOICE_SR = 22050                               # what Piper's medium voices are trained on
     VOICE_TARGET_S = 1800
+    VOICE_FLOW = os.path.join("scripts", "Newcar.json")   # the record-voice page reads only this flow's lines
 
     def _voice_dir(self, name):
         if not self.VOICE_NAME.match(name or ""):
@@ -819,9 +820,12 @@ class App:
         return os.path.join(self.VOICE_DATA_DIR, name)
 
     def voice_lines(self):
-        """Every different sentence the live script can say. Single words are left out: too short to train on."""
-        s = self.conv.new_script()
-        s.agent = self.cfg["call"]["agent_name"]
+        """Every different sentence the Newcar flow can say. Single words are left out: too short to train on."""
+        from .flow import FlowScript
+        c, l = self.cfg["call"], self.cfg["logs"]
+        data = load_script(os.path.join(PROJECT_DIR, self.VOICE_FLOW))
+        s = FlowScript(data, company=c["company_name"], agent=c["agent_name"], vehicle=self.conv.vehicle,
+                       leads_file=l["leads_file"], dnc_file=l["dnc_file"], call_id="")
         triggers = {k for k, n in (s.script.get("nodes") or {}).items() if n.get("type") == "trigger"}  # never spoken
         seen, out = set(), []
         for key, text in s.all_fixed_lines():
@@ -829,16 +833,6 @@ class App:
             if key not in triggers and low not in seen and len(re.findall(r"[a-z0-9']+", low)) >= 2:
                 seen.add(low)
                 out.append({"key": key, "text": text.strip()})
-        try:                                       # extra reading material, so there is enough speech to train on
-            with open(os.path.join(PROJECT_DIR, "scripts", "voice_prompts.txt"), encoding="utf-8") as f:
-                extra = [x.strip() for x in f if x.strip()]
-        except OSError:
-            extra = []
-        import hashlib
-        for text in extra:
-            if text.lower() not in seen:
-                seen.add(text.lower())
-                out.append({"key": "x" + hashlib.md5(text.encode("utf-8")).hexdigest()[:10], "text": text})
         return out
 
     def _voice_consent(self, d):
@@ -976,6 +970,103 @@ class App:
                  "seconds": round(time.time() - c.started)}
                 for c in self.calls.values() if not c.done]
 
+    # ---- server load page ----
+    def _sample(self):
+        """One reading of this machine: CPU %, memory, disk, network, calls. Kept for 30 minutes."""
+        import shutil, subprocess
+        with open("/proc/stat") as f:
+            v = [int(x) for x in f.readline().split()[1:]]
+        idle, total = v[3] + v[4], sum(v)
+        prev = getattr(self, "_cpu_prev", None)
+        self._cpu_prev = (idle, total)
+        cpu = 0.0 if not prev or total == prev[1] else 100.0 * (1 - (idle - prev[0]) / (total - prev[1]))
+        mem = {}
+        with open("/proc/meminfo") as f:
+            for line in f:
+                k, val = line.split(":")
+                mem[k] = int(val.split()[0]) * 1024
+        rx = tx = 0
+        with open("/proc/net/dev") as f:
+            for line in f.readlines()[2:]:
+                name, data = line.split(":", 1)
+                if name.strip() != "lo":
+                    d = data.split()
+                    rx += int(d[0]); tx += int(d[8])
+        now = time.time()
+        pn = getattr(self, "_net_prev", None)
+        self._net_prev = (now, rx, tx)
+        rate = (0, 0) if not pn else ((rx - pn[1]) * 8 / (now - pn[0]), (tx - pn[2]) * 8 / (now - pn[0]))
+        try:
+            out = subprocess.run(["asterisk", "-rx", "core show calls"], capture_output=True, text=True, timeout=3).stdout
+            ast = int(out.split()[0]) if out.split() and out.split()[0].isdigit() else None
+        except Exception:
+            ast = None
+        du = shutil.disk_usage("/")
+        asr = getattr(getattr(self, "conv", None), "assessor", None)
+        asr = getattr(asr, "asr", None)
+        return {"t": round(now), "cpu": round(cpu, 1), "load": list(os.getloadavg()), "cores": os.cpu_count(),
+                "mem_used": mem.get("MemTotal", 0) - mem.get("MemAvailable", 0), "mem_total": mem.get("MemTotal", 0),
+                "disk_used": du.used, "disk_total": du.total, "rx_bps": round(rate[0]), "tx_bps": round(rate[1]),
+                "asterisk_calls": ast, "bot_calls": len(self.live_calls()),
+                "asr_busy": getattr(asr, "busy", None), "asr_workers": getattr(asr, "workers", None)}
+
+    def _sampler(self):
+        import collections
+        self._hist = collections.deque(maxlen=360)         # 360 x 5 s = 30 minutes
+        while True:
+            try:
+                self._hist.append(self._sample())
+            except Exception as e:
+                print(f"[server page] reading failed: {e}")
+            time.sleep(5)
+
+    def server_stats(self):
+        if not getattr(self, "_sampler_on", False):
+            self._sampler_on = True
+            threading.Thread(target=self._sampler, daemon=True).start()
+            time.sleep(1.2)
+        hist = list(getattr(self, "_hist", []))
+        hit = getattr(self, "_today_cache", None)
+        if not hit or time.time() - hit[0] > 15:
+            hit = (time.time(), self._today_by_bot())
+            self._today_cache = hit
+        up = 0
+        try:
+            with open("/proc/uptime") as f:
+                up = int(float(f.read().split()[0]))
+        except OSError:
+            pass
+        asr = getattr(getattr(getattr(self, "conv", None), "assessor", None), "asr", None)
+        return {"now": hist[-1] if hist else self._sample(), "history": hist, "uptime_s": up,
+                "started": getattr(self, "_started_at", None), "today": hit[1], "live": self.live_calls(),
+                "speech": asr.load() if asr is not None and hasattr(asr, "load") else None}
+
+    def _today_by_bot(self):
+        """Today's calls per bot, from the call folders (call_YYYYmmdd_...)."""
+        d = self.cfg["logs"]["dir"]
+        day = time.strftime("call_%Y%m%d_")
+        xfer = set(self.cfg["telephony"]["transfer"].get("outcomes", []) or ["transferred to specialist"])
+        bots, tot = {}, {"calls": 0, "transfers": 0, "seconds": 0, "outcomes": {}}
+        try:
+            ids = [n for n in os.listdir(d) if n.startswith(day) and CALL_ID_RE.match(n)]
+        except OSError:
+            ids = []
+        for cid in ids:
+            try:
+                c = cached_call(d, cid)
+            except Exception:
+                continue
+            agent = str((c.get("meta") or {}).get("agent") or "browser")
+            out = c.get("outcome") or "unknown"
+            secs = c.get("seconds") or 0
+            b = bots.setdefault(agent, {"calls": 0, "transfers": 0, "seconds": 0, "last": ""})
+            b["calls"] += 1; b["seconds"] += secs; b["last"] = max(b["last"], cid)
+            tot["calls"] += 1; tot["seconds"] += secs
+            tot["outcomes"][out] = tot["outcomes"].get(out, 0) + 1
+            if out in xfer:
+                b["transfers"] += 1; tot["transfers"] += 1
+        return {"bots": bots, "total": tot}
+
     # ---- data for the dashboard ----
     def list_calls(self):
         d = self.cfg["logs"]["dir"]
@@ -1001,7 +1092,7 @@ class App:
         d = self.cfg["logs"]["dir"]
         if not os.path.isdir(d):
             return {"rows": [], "transfer_outcomes": []}
-        rows = []
+        rows, bots = [], self._bots_raw()
         for cid in sorted((n for n in os.listdir(d) if CALL_ID_RE.match(n)), reverse=True):
             stamp = cid[5:13] + cid[14:20]
             if (since and stamp < since) or (until and stamp > until):
@@ -1017,7 +1108,7 @@ class App:
                          "ts": time.mktime(time.strptime(cid[5:20], "%Y%m%d_%H%M%S")),"call_id": cid, "time": f"{cid[5:9]}-{cid[9:11]}-{cid[11:13]} {cid[14:16]}:{cid[16:18]}:{cid[18:20]}",
                          "source": meta.get("source", ""), "phone": meta.get("phone", ""),
                          "lead_id": meta.get("lead_id", ""), "campaign": meta.get("campaign", ""),
-                         "agent": meta.get("agent", ""),
+                         "agent": meta.get("agent", ""), "bot_name": (bots.get(str(meta.get("agent", ""))) or {}).get("name", ""),
                          "uuid": meta.get("uuid", ""), "server": meta.get("remote", ""),
                          "voice": meta.get("voice", ""), "flow": meta.get("flow", ""),
                          "outcome": out, "code": self.DISPO.get(out, out.upper()[:8]),
@@ -1095,7 +1186,9 @@ class App:
                       "dnc": len(read_csv(self.cfg["logs"]["dnc_file"])),
                       "turns": sum(c["customer_turns"] for c in calls), "outcomes": outcomes, "moods": moods}
             self._stats_cache = (time.time(), totals)
+        asr = getattr(getattr(self.conv, "assessor", None), "asr", None) if getattr(self, "conv", None) else None
         return {**totals, "status": self.status, "live": self.live_calls(),
+                "load": asr.load() if asr is not None and hasattr(asr, "load") else None,
                 "phone": {"enabled": bool(self.cfg["telephony"]["enabled"]), "port": self.cfg["telephony"]["port"],
                           "transfer": self.cfg["telephony"]["transfer"]},
                 "config": {"company": self.cfg["call"]["company_name"], "agent": self.cfg["call"]["agent_name"],
@@ -1106,7 +1199,15 @@ class App:
 # open to visitors without an account: the home page, the browser demo, and the dialer's own calls
 PUBLIC_PAGES = {"/", "/landing", "/talk", "/app.css", "/api/voices", "/api/stats"}
 PUBLIC_PREFIX = ("/api/phone/", "/api/auth/", "/api/call/")
-PRIVATE_PAGES = {"/dashboard", "/flow", "/dialer", "/reports", "/users", "/bots", "/record-voice"}
+PRIVATE_PAGES = {"/dashboard", "/flow", "/dialer", "/reports", "/users", "/bots", "/record-voice", "/server"}
+# what member/viewer accounts may open: the dashboard and reports pages and the APIs they read
+MEMBER_PATHS = {"/", "/landing", "/dashboard", "/reports", "/app.css",
+                "/api/stats", "/api/calls", "/api/leads", "/api/report", "/api/vici/agents", "/api/recordings.zip"}
+MEMBER_PREFIX = ("/api/auth/", "/api/calls/", "/api/phone/")
+
+
+def _member_allowed(path):
+    return path in MEMBER_PATHS or path.startswith(MEMBER_PREFIX)
 
 
 def make_handler(app):
@@ -1121,7 +1222,18 @@ def make_handler(app):
 
         def _gate(self, path):
             """True when the request may go on; otherwise sends the login redirect / 401."""
-            if path in PUBLIC_PAGES or path.startswith(PUBLIC_PREFIX) or self._user():
+            user = self._user()
+            if user and not Auth.can_manage(user) and not _member_allowed(path):
+                # members/viewers: dashboard and reports only
+                if path.startswith("/api/"):
+                    self._send(403, {"error": "your account can only use the dashboard and reports"})
+                else:
+                    self.send_response(302)
+                    self.send_header("Location", "/dashboard")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                return False
+            if path in PUBLIC_PAGES or path.startswith(PUBLIC_PREFIX) or user:
                 return True
             if path in PRIVATE_PAGES:
                 self.send_response(302)
@@ -1164,8 +1276,11 @@ def make_handler(app):
                 self.send_header("Cache-Control", "no-store")
             for k, v in (headers or {}).items():
                 self.send_header(k, v)
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass                      # the browser left before the reply arrived
 
         def _file(self, path, ctype):
             if not os.path.isfile(path):
@@ -1292,6 +1407,8 @@ def make_handler(app):
                     return self._send(200, app.voice_dataset(m.group(1)))
                 except ValueError as e:
                     return self._send(400, {"error": str(e)})
+            if path == "/server":
+                return self._file(os.path.join(WEB_DIR, "server.html"), "text/html; charset=utf-8")
             if path == "/bots":
                 return self._file(os.path.join(WEB_DIR, "bots.html"), "text/html; charset=utf-8")
             if path == "/api/bots":
@@ -1336,6 +1453,8 @@ def make_handler(app):
                 return self._file(os.path.join(WEB_DIR, "app.css"), "text/css; charset=utf-8")
             if path in ("/api/phone/prep", "/api/phone/result", "/api/phone/result_full"):
                 return self._phone(path)
+            if path == "/api/server":
+                return self._send(200, app.server_stats())
             if path == "/api/stats":
                 st = app.stats()
                 if not self._user():          # the public demo only needs the model status and agent name
@@ -1354,6 +1473,23 @@ def make_handler(app):
             if m and os.path.isdir(os.path.join(logs, m.group(1))):
                 force = "refresh=1" in (urlparse(self.path).query or "")
                 return self._send(200, app.closer_for(m.group(1), force=force))
+            if path == "/api/recordings.zip":       # every recording for one phone number, as a zip
+                digits = re.sub(r"\D", "", (parse_qs(urlparse(self.path).query).get("phone") or [""])[0])
+                if len(digits) < 4:
+                    return self._send(400, {"error": "enter at least 4 digits of the number"})
+                import zipfile
+                hits = [r for r in app.report()["rows"] if r.get("has_audio")
+                        and digits in re.sub(r"\D", "", str(r.get("phone", "")))][:200]
+                buf = io.BytesIO()
+                with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+                    for r in hits:
+                        wav = full_recording(os.path.join(logs, r["call_id"]), done=not app._live(r["call_id"]))
+                        if wav is not None:
+                            stamp = re.sub(r"[^\w-]", "-", r.get("time", ""))
+                            z.writestr(f"{re.sub(r'[^\w+-]', '', str(r.get('phone') or digits))}_{stamp}_{r['call_id']}.wav", wav)
+                if not hits:
+                    return self._send(404, {"error": "no recordings for that number"})
+                return self._media(buf.getvalue(), "application/zip", f"recordings_{digits}.zip")
             m = re.match(r"^/api/calls/(call_\d{8}_\d{6}(?:_\d+)?)/recording\.wav$", path)
             if m and os.path.isdir(os.path.join(logs, m.group(1))):
                 cid = m.group(1)

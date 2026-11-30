@@ -6,3 +6,4 @@ data/*.csv
 models/*.zip
 data/users.json
 data/session.key
+deploy/asterisk/pjsip_secrets.conf

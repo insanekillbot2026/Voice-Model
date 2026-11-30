@@ -9,7 +9,7 @@
   },
   "goodbye": "Thank you so much for your time. Have a great day, goodbye!",
   "side": {
-    "identify": "This is Amy, calling from the vehicle warranty department.",
+    "identify": "This is {agent}, calling from {company}, about extended warranty coverage for your vehicle.",
     "ai": "Yes, I'm an automated assistant. I can connect you with a person whenever you like.",
     "price": "The exact price depends on your vehicle and the plan, so the specialist will go over that with you in a moment.",
     "repeat": "Sorry, I didn't catch that.",
@@ -26,12 +26,16 @@
     "no_problem": "No problem.",
     "thats_fine": "That's fine.",
     "another": "Great, let's look at that one.",
-    "resume": "Anyway,"
+    "resume": "Anyway,",
+    "hello_back": "Yes, I'm here, I can hear you.",
+    "bad_line": "I'm having trouble with the line. We'll try again another time. Goodbye!",
+    "cant_hear": "Sorry about that, the line isn't great.",
+    "say_again": "Sure."
   },
   "nodes": {
     "offer": {
       "type": "ask",
-      "text": "Hi, this is Amy. The reason for my call is to let you know that we are offering you extended warranty on your vehicle, which is going to cover all of the major and minor breakdown on your vehicle. So, you do own a vehicle, right?",
+      "text": "Hi, this is {agent}. The reason for my call is to let you know that we are offering you extended warranty on your vehicle, which is going to cover all of the major and minor breakdown on your vehicle. So, you do own a vehicle, right?",
       "simple": "Do you own a car or a truck?",
       "reask": "So, you do own a vehicle, right?",
       "x": -243,
@@ -219,7 +223,7 @@
         },
         {
           "when": "match",
-          "match": "(old|older|high mileage|lot of miles|too many miles)|does (it|my car) qualify|am i eligible",
+          "match": "\\b(old|older|high mileage|lot of miles|too many miles)\\b|does (it|my car) qualify|am i eligible",
           "say": "Most vehicles qualify, and the specialist will check the eligibility for yours.",
           "to": "transfer"
         }

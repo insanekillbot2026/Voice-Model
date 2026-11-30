@@ -29,6 +29,35 @@ FRAME_BYTES = LINE_SR * FRAME_MS // 1000 * 2       # 320 bytes = 20 ms of 8 kHz 
 HOLD_WAIT_S = 20                                    # how long the agent waits after "hold on" / "one second"
 
 
+def ra_ingroup_transfer(app, meta, xfer_cfg):
+    """Ask VICIdial (agent API ra_call_control) to move the bot's customer into the closers' in-group.
+    The dialer then takes the customer out of the bot's session, so the bot (remote agent) is free at once,
+    instead of the closer talking inside the bot's session (shown as 3-WAY) until the call ends.
+    Returns the in-group on success, or "" so the caller falls back to the SIP transfer."""
+    import json
+    from urllib.parse import urlencode
+    from urllib.request import urlopen
+    ingroup = str(xfer_cfg.get("ingroup") or "AIXFER")
+    agent, call_id = str(meta.get("agent") or ""), str(meta.get("name") or "")
+    if not agent or not call_id.startswith("V"):
+        return ""
+    try:
+        d = app._dialer_raw()
+        if not (d.get("vici_url") and d.get("api_user") and d.get("api_pass")):
+            return ""
+        q = {"source": "atlas", "user": d["api_user"], "pass": d["api_pass"], "function": "ra_call_control",
+             "agent_user": agent, "stage": "INGROUPTRANSFER", "value": call_id, "ingroup_choices": ingroup}
+        with urlopen(d["vici_url"].rstrip("/") + "/agc/api.php?" + urlencode(q), timeout=6) as r:
+            text = r.read().decode("utf-8", "replace").strip()
+    except Exception as e:
+        print(f"📞 ra_call_control error: {e}")
+        return ""
+    if text.upper().startswith("SUCCESS"):
+        return ingroup
+    print(f"📞 ra_call_control refused: {text[:160]}")
+    return ""
+
+
 class Hangup(Exception):
     pass
 
@@ -107,8 +136,12 @@ class LineSocket:
         self.got_uuid.set()
 
     def send_frame(self, kind, payload=b""):
-        with self.wlock:
-            self.conn.sendall(struct.pack(">BH", kind, len(payload)) + payload)
+        try:
+            with self.wlock:
+                self.conn.sendall(struct.pack(">BH", kind, len(payload)) + payload)
+        except (BrokenPipeError, ConnectionResetError) as e:   # Asterisk closed the socket: the caller hung up
+            self.closed = True
+            raise Hangup() from e
 
     def check_ringing(self):
         if self.ringing and self.ring is not None:
@@ -240,7 +273,7 @@ class LineSocket:
     def hangup(self):
         try:
             self.send_frame(KIND_HANGUP)
-        except OSError:
+        except (OSError, Hangup):
             pass
         self.close()
 
@@ -473,9 +506,24 @@ class PhoneServer:
                 try:
                     r = self.app.phone_result(line.uuid)
                     if r.get("action") == "transfer":
-                        moved = ami_redirect(call.meta["chan"], "ai-transfer", "s")
-                        print(f"📞 ⇄ transfer {call.log.call_id}: "
-                              f"{'sent to closers' if moved else 'redirect failed, dialplan fallback'}")
+                        how = ra_ingroup_transfer(self.app, call.meta, self.app.cfg["telephony"]["transfer"])
+                        if how:
+                            moved = True
+                            # the dialer drops our leg itself; closing first would let the dialplan's own
+                            # transfer fallback run too, so wait for it (silence keeps the line alive meanwhile)
+                            end = time.time() + 10
+                            while not line.closed and time.time() < end:
+                                try:
+                                    line.send_frame(KIND_AUDIO, b"\0" * FRAME_BYTES)
+                                except Hangup:
+                                    break
+                                time.sleep(FRAME_MS / 1000)
+                            print(f"📞 ⇄ transfer {call.log.call_id}: dialer moved it to {how}, bot is free"
+                                  f"{'' if line.closed else ' (our leg still up after 10 s)'}")
+                        else:
+                            moved = ami_redirect(call.meta["chan"], "ai-transfer", "s")
+                            print(f"📞 ⇄ transfer {call.log.call_id}: "
+                                  f"{'sent to closers' if moved else 'redirect failed, dialplan fallback'}")
                 except Exception as e:
                     print(f"📞 transfer error: {e}")
             if moved:

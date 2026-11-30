@@ -33,7 +33,7 @@
 <body>
 <header>
   <h1>Voice Agent</h1>
-  <nav><a href="/dashboard">Dashboard</a><a href="/reports">Reports</a><a href="/talk">Talk to agent</a><a href="/flow">Call flow</a><a href="/dialer" class="on">Dialer</a><a href="/bots">Bots</a><a href="/users">Users</a><a href="/" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>location.href='/');return false">Log out</a></nav>
+  <nav><a href="/dashboard">Dashboard</a><a href="/reports">Reports</a><a href="/server">Server</a><a href="/talk">Talk to agent</a><a href="/flow">Call flow</a><a href="/dialer" class="on">Dialer</a><a href="/bots">Bots</a><a href="/users">Users</a><a href="/" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>location.href='/');return false">Log out</a></nav>
   <div class="status" id="status">…</div>
 </header>
 <main>
@@ -211,6 +211,68 @@ fetch("/api/stats").then(r => r.json()).then(s => {
 }).catch(() => {});
 load(true);
 setInterval(load, 5000);
+</script>
+<canvas id="aibg" aria-hidden="true"></canvas>
+<script>
+/* Live AI background: a drifting neural network. Nodes pulse, nearby nodes link up,
+   and bright signals travel along the links like data moving through a brain. */
+(function () {
+  const cv = document.getElementById("aibg"); if (!cv) return;
+  const ctx = cv.getContext("2d");
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const COLORS = ["56,216,255", "167,123,255", "90,140,255", "240,122,58"];
+  let W, H, dpr, nodes = [], pulses = [], last = 0;
+  function size() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = cv.width = innerWidth * dpr; H = cv.height = innerHeight * dpr;
+    const n = Math.round(Math.min(170, (innerWidth * innerHeight) / 9000));
+    nodes = Array.from({ length: n }, () => ({
+      x: Math.random() * W, y: Math.random() * H,
+      vx: (Math.random() - .5) * .25 * dpr, vy: (Math.random() - .5) * .25 * dpr,
+      r: (Math.random() * 2.2 + 1.4) * dpr, c: COLORS[Math.random() < .12 ? 3 : Math.floor(Math.random() * 3)],
+      ph: Math.random() * Math.PI * 2
+    }));
+  }
+  function frame(t) {
+    if (!still) requestAnimationFrame(frame);
+    if (t - last < 33 && !still) return;            // ~30 fps is plenty for a background
+    last = t;
+    ctx.clearRect(0, 0, W, H);
+    const link = 170 * dpr;
+    for (const a of nodes) {
+      a.x += a.vx; a.y += a.vy;
+      if (a.x < 0 || a.x > W) a.vx *= -1;
+      if (a.y < 0 || a.y > H) a.vy *= -1;
+    }
+    for (let i = 0; i < nodes.length; i++) {
+      const a = nodes[i];
+      for (let j = i + 1; j < nodes.length; j++) {
+        const b = nodes[j], dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy);
+        if (d < link) {
+          ctx.strokeStyle = `rgba(${a.c},${(1 - d / link) * .6})`;
+          ctx.lineWidth = dpr * .8;
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+          if (!still && Math.random() < .002) pulses.push({ a, b, p: 0 });
+        }
+      }
+    }
+    for (const n of nodes) {
+      const g = .55 + .45 * Math.sin(t / 900 + n.ph);
+      ctx.fillStyle = `rgba(${n.c},${.32 * g})`;
+      ctx.beginPath(); ctx.arc(n.x, n.y, n.r * 3.2, 0, 7); ctx.fill();
+      ctx.fillStyle = `rgba(${n.c},${.6 + .4 * g})`;
+      ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, 7); ctx.fill();
+    }
+    pulses = pulses.filter(s => (s.p += .025) < 1);
+    for (const s of pulses) {
+      const x = s.a.x + (s.b.x - s.a.x) * s.p, y = s.a.y + (s.b.y - s.a.y) * s.p;
+      ctx.fillStyle = "rgba(220,250,255,.95)"; ctx.shadowColor = `rgb(${s.a.c})`; ctx.shadowBlur = 12 * dpr;
+      ctx.beginPath(); ctx.arc(x, y, 2 * dpr, 0, 7); ctx.fill(); ctx.shadowBlur = 0;
+    }
+  }
+  addEventListener("resize", size);
+  size(); requestAnimationFrame(frame);
+})();
 </script>
 </body>
 </html>

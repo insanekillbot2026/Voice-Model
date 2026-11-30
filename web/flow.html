@@ -23,9 +23,9 @@
   #edges path { fill: none; stroke-width: 2; }
   #edges path.hit { stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
   #edges path.sel { stroke-width: 3.5; }
-  #edges .lbl { font: 600 11px Inter, system-ui, sans-serif; pointer-events: none; }
+  #edges .lbl { font: 600 11px "IBM Plex Sans", system-ui, sans-serif; pointer-events: none; }
   .node { position: absolute; width: 250px; background: linear-gradient(180deg, var(--panel2), var(--panel)); border: 1px solid var(--line);
-    border-radius: 12px; box-shadow: 0 10px 30px -12px rgba(0,0,0,.6); user-select: none; cursor: move; }
+    border-radius: 12px; box-shadow: 0 10px 30px -12px rgba(31,42,92,.25); user-select: none; cursor: move; }
   .node.sel { border-color: var(--accent); box-shadow: var(--glow); }
   .node.bad { border-color: var(--bad); }
   .node .hd { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); font-weight: 600; font-size: 13px; }
@@ -76,7 +76,7 @@
 <body>
 <header>
   <h1>Voice Agent</h1>
-  <nav><a href="/dashboard">Dashboard</a><a href="/reports">Reports</a><a href="/talk">Talk to agent</a><a href="/flow" class="on">Call flow</a><a href="/dialer">Dialer</a><a href="/bots">Bots</a><a href="/users">Users</a><a href="/" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>location.href='/');return false">Log out</a></nav>
+  <nav><a href="/dashboard">Dashboard</a><a href="/reports">Reports</a><a href="/server">Server</a><a href="/talk">Talk to agent</a><a href="/flow" class="on">Call flow</a><a href="/dialer">Dialer</a><a href="/bots">Bots</a><a href="/users">Users</a><a href="/" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>location.href='/');return false">Log out</a></nav>
   <div class="status" id="status">Call flow builder</div>
 </header>
 <div class="wrap">
@@ -103,8 +103,8 @@
 </div>
 <script>
 const TYPE_COLOR = { ask: "var(--accent)", say: "var(--accent2)", branch: "var(--warn)", end: "var(--good)", trigger: "#ff5fa2" };
-const COND_COLOR = { yes: "#3ddc97", no: "#ff6b81", else: "#8b90a7", any: "#9aa3c7", dont_know: "#ffb547", number: "#4fc3ff",
-  zip: "#4fc3ff", less: "#b18cff", more: "#ff9ff3", negative: "#ff6b81", positive: "#3ddc97", mood: "#ffb547", answer: "#00d4b8", match: "#7c5cff", data: "#ffd166", interrupted: "#ff9f43" };
+const COND_COLOR = { yes: "#4ccb8a", no: "#ef6672", else: "#8d99ae", any: "#9aa3c7", dont_know: "#f08a3c", number: "#4fc3ff",
+  zip: "#4fc3ff", less: "#9aa8ff", more: "#ff9ff3", negative: "#ef6672", positive: "#4ccb8a", mood: "#f08a3c", answer: "#00d4b8", match: "#f2b544", data: "#ffd166", interrupted: "#ff9f43" };
 const COND_HELP = {
   yes: "Customer agrees (yes, yeah, correct, sure…)", no: "Customer says no", dont_know: "Not sure / don't know",
   number: "Says a number; \"85k\" → 85,000. Saved as a number", zip: "Says 5+ digits (ZIP code)",
@@ -585,6 +585,68 @@ function toWav(x, sr) {
   return v.buffer;
 }
 loadList();
+</script>
+<canvas id="aibg" aria-hidden="true"></canvas>
+<script>
+/* Live AI background: a drifting neural network. Nodes pulse, nearby nodes link up,
+   and bright signals travel along the links like data moving through a brain. */
+(function () {
+  const cv = document.getElementById("aibg"); if (!cv) return;
+  const ctx = cv.getContext("2d");
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const COLORS = ["56,216,255", "167,123,255", "90,140,255", "240,122,58"];
+  let W, H, dpr, nodes = [], pulses = [], last = 0;
+  function size() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = cv.width = innerWidth * dpr; H = cv.height = innerHeight * dpr;
+    const n = Math.round(Math.min(170, (innerWidth * innerHeight) / 9000));
+    nodes = Array.from({ length: n }, () => ({
+      x: Math.random() * W, y: Math.random() * H,
+      vx: (Math.random() - .5) * .25 * dpr, vy: (Math.random() - .5) * .25 * dpr,
+      r: (Math.random() * 2.2 + 1.4) * dpr, c: COLORS[Math.random() < .12 ? 3 : Math.floor(Math.random() * 3)],
+      ph: Math.random() * Math.PI * 2
+    }));
+  }
+  function frame(t) {
+    if (!still) requestAnimationFrame(frame);
+    if (t - last < 33 && !still) return;            // ~30 fps is plenty for a background
+    last = t;
+    ctx.clearRect(0, 0, W, H);
+    const link = 170 * dpr;
+    for (const a of nodes) {
+      a.x += a.vx; a.y += a.vy;
+      if (a.x < 0 || a.x > W) a.vx *= -1;
+      if (a.y < 0 || a.y > H) a.vy *= -1;
+    }
+    for (let i = 0; i < nodes.length; i++) {
+      const a = nodes[i];
+      for (let j = i + 1; j < nodes.length; j++) {
+        const b = nodes[j], dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy);
+        if (d < link) {
+          ctx.strokeStyle = `rgba(${a.c},${(1 - d / link) * .6})`;
+          ctx.lineWidth = dpr * .8;
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+          if (!still && Math.random() < .002) pulses.push({ a, b, p: 0 });
+        }
+      }
+    }
+    for (const n of nodes) {
+      const g = .55 + .45 * Math.sin(t / 900 + n.ph);
+      ctx.fillStyle = `rgba(${n.c},${.32 * g})`;
+      ctx.beginPath(); ctx.arc(n.x, n.y, n.r * 3.2, 0, 7); ctx.fill();
+      ctx.fillStyle = `rgba(${n.c},${.6 + .4 * g})`;
+      ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, 7); ctx.fill();
+    }
+    pulses = pulses.filter(s => (s.p += .025) < 1);
+    for (const s of pulses) {
+      const x = s.a.x + (s.b.x - s.a.x) * s.p, y = s.a.y + (s.b.y - s.a.y) * s.p;
+      ctx.fillStyle = "rgba(220,250,255,.95)"; ctx.shadowColor = `rgb(${s.a.c})`; ctx.shadowBlur = 12 * dpr;
+      ctx.beginPath(); ctx.arc(x, y, 2 * dpr, 0, 7); ctx.fill(); ctx.shadowBlur = 0;
+    }
+  }
+  addEventListener("resize", size);
+  size(); requestAnimationFrame(frame);
+})();
 </script>
 </body>
 </html>

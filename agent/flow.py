@@ -153,6 +153,10 @@ class FlowScript(CallScript):
         lim = self.limit
         dk = has(DONT_KNOW, t)
         if w == "yes":
+            # a real "yes" is short. A long stream of talk that happens to contain "yes" is usually a TV,
+            # radio or someone else talking in the background, not an answer: don't treat it as yes.
+            if len(t.split()) > 15:
+                return False, "yes"
             return has(YES, t) and not dk, "yes"
         if w == "no":
             return has(NO, t) and not has(YES, t) and not dk, "no"

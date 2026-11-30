@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Softphone</title>
+<link rel="stylesheet" href="/app.css">
+<style>
+  .phone { max-width: 380px; margin: 0 auto; }
+  .phone label { display: block; font-size: 12.5px; color: var(--muted); margin: 10px 0 4px; }
+  .phone input { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(110,170,255,.25); background: rgba(255,255,255,.04); color: inherit; font-size: 15px; }
+  .phone .num { font-size: 26px; text-align: center; letter-spacing: 1px; }
+  .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 14px 0; }
+  .pad button { padding: 14px 0; font-size: 20px; border-radius: 12px; border: 1px solid rgba(110,170,255,.2); background: rgba(255,255,255,.05); color: inherit; cursor: pointer; }
+  .pad button:active { background: rgba(110,170,255,.2); }
+  .acts { display: flex; gap: 10px; }
+  .acts button { flex: 1; padding: 12px 0; font-size: 15px; font-weight: 600; border: 0; border-radius: 12px; cursor: pointer; color: #fff; }
+  .acts button:disabled { opacity: .35; cursor: default; }
+  .call { background: var(--good); } .hang { background: #e5484d; } .misc { background: rgba(110,170,255,.25); }
+  .st { text-align: center; margin: 12px 0; min-height: 20px; color: var(--muted); }
+  .st b { color: inherit; }
+  .row { display: flex; gap: 10px; } .row > div { flex: 1; }
+</style>
+</head><body>
+<header>
+  <h1>Voice Agent</h1>
+  <nav><a href="/dashboard">Dashboard</a><a href="/reports">Reports</a><a href="/server">Server</a><a href="/talk">Talk to agent</a><a href="/flow">Call flow</a><a href="/dialer">Dialer</a><a href="/bots">Bots</a><a href="/phone" class="on">Phone</a><a href="/users">Users</a></nav>
+  <div class="status" id="reg">not connected</div>
+</header>
+<main>
+<div class="panel phone">
+  <div id="login">
+    <div class="row">
+      <div><label>Extension</label><input id="ext" placeholder="7201" inputmode="numeric"></div>
+      <div><label>Password</label><input id="pw" type="password"></div>
+    </div>
+    <div class="acts" style="margin-top:14px"><button class="call" id="connect">Connect</button></div>
+  </div>
+
+  <div id="dial" hidden>
+    <label>Number</label>
+    <input id="num" class="num" placeholder="7001" inputmode="tel" autocomplete="off">
+    <div class="pad" id="pad"></div>
+    <div class="acts">
+      <button class="call" id="callBtn">Call</button>
+      <button class="call" id="answerBtn" hidden>Answer</button>
+      <button class="misc" id="muteBtn" disabled>Mute</button>
+      <button class="hang" id="hangBtn" disabled>Hang up</button>
+    </div>
+    <div class="st" id="st">ready</div>
+    <div class="acts"><button class="misc" id="logout">Disconnect</button></div>
+  </div>
+  <audio id="remote" autoplay></audio>
+</div>
+</main>
+
+<script type="module">
+import JsSIP from "https://cdn.jsdelivr.net/npm/jssip@3.10.1/+esm";
+
+const $ = id => document.getElementById(id);
+const DOMAIN = location.hostname;              // SIP domain; Asterisk accepts any
+const WS = `wss://${location.host}/ws`;
+let ua = null, sess = null, muted = false;
+
+const store = { get(k) { try { return localStorage.getItem(k) || ""; } catch { return ""; } },
+                set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+$("ext").value = store.get("sp_ext");
+
+const status = t => $("st").innerHTML = t;
+const reg = t => $("reg").textContent = t;
+
+// ringing tone for incoming calls
+let ringCtx = null, ringTimer = null;
+function ring(on) {
+  clearInterval(ringTimer); ringTimer = null;
+  if (ringCtx) { ringCtx.close(); ringCtx = null; }
+  if (!on) return;
+  ringCtx = new AudioContext();
+  const beep = () => { const o = ringCtx.createOscillator(), g = ringCtx.createGain();
+    o.frequency.value = 440; g.gain.value = .15; o.connect(g).connect(ringCtx.destination);
+    o.start(); o.stop(ringCtx.currentTime + 1); };
+  beep(); ringTimer = setInterval(beep, 3000);
+}
+
+function setCallUI(active, incoming = false) {
+  $("callBtn").hidden = incoming; $("answerBtn").hidden = !incoming;
+  $("callBtn").disabled = active;
+  $("hangBtn").disabled = !active; $("muteBtn").disabled = !active;
+  if (!active) { muted = false; $("muteBtn").textContent = "Mute"; }
+}
+
+function bind(s) {
+  sess = s;
+  s.on("progress", () => status("ringing…"));
+  s.on("confirmed", () => { ring(false); status("<b>in call</b>"); setCallUI(true); });
+  s.on("ended", e => { ring(false); status("call ended" + (e.cause && e.cause !== "Terminated" ? " — " + e.cause : "")); sess = null; setCallUI(false); });
+  s.on("failed", e => { ring(false); status("call failed — " + e.cause); sess = null; setCallUI(false); });
+  s.connection?.addEventListener("track", e => { $("remote").srcObject = e.streams[0]; });
+  s.on("peerconnection", e => e.peerconnection.addEventListener("track", t => { $("remote").srcObject = t.streams[0]; }));
+}
+
+const callOpts = { mediaConstraints: { audio: true, video: false },
+                   pcConfig: { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] } };
+
+$("connect").onclick = () => {
+  const ext = $("ext").value.trim(), pw = $("pw").value;
+  if (!/^\d+$/.test(ext) || !pw) { reg("enter extension and password"); return; }
+  store.set("sp_ext", ext);
+  ua = new JsSIP.UA({ sockets: [new JsSIP.WebSocketInterface(WS)], uri: `sip:${ext}@${DOMAIN}`,
+                      authorization_user: ext, password: pw, display_name: ext, register: true,
+                      session_timers: false });
+  ua.on("connecting", () => reg("connecting…"));
+  ua.on("registered", () => { reg(`registered as ${ext}`); $("login").hidden = true; $("dial").hidden = false; });
+  ua.on("unregistered", () => reg("not registered"));
+  ua.on("registrationFailed", e => { reg("login failed — " + e.cause); ua.stop(); ua = null; });
+  ua.on("disconnected", () => reg("connection lost, retrying…"));
+  ua.on("newRTCSession", e => {
+    if (e.originator !== "remote") return;
+    if (sess) { e.session.terminate({ status_code: 486 }); return; }   // busy
+    bind(e.session);
+    status(`incoming call from <b>${e.request.from.display_name || e.request.from.uri.user}</b>`);
+    setCallUI(true, true); $("callBtn").disabled = true; ring(true);
+  });
+  ua.start();
+};
+
+$("logout").onclick = () => { sess?.terminate(); ua?.stop(); ua = null;
+  $("dial").hidden = true; $("login").hidden = false; reg("not connected"); };
+
+$("callBtn").onclick = () => {
+  const n = $("num").value.replace(/[^\d*#]/g, "");
+  if (!n || !ua) return;
+  status("calling " + n + "…"); setCallUI(true);
+  bind(ua.call(`sip:${n}@${DOMAIN}`, callOpts));
+};
+$("answerBtn").onclick = () => { ring(false); sess?.answer(callOpts); setCallUI(true); };
+$("hangBtn").onclick = () => sess?.terminate();
+$("muteBtn").onclick = () => { if (!sess) return; muted = !muted;
+  muted ? sess.mute() : sess.unmute(); $("muteBtn").textContent = muted ? "Unmute" : "Mute"; };
+
+for (const k of ["1","2","3","4","5","6","7","8","9","*","0","#"]) {
+  const b = document.createElement("button"); b.textContent = k;
+  b.onclick = () => { if (sess?.isEstablished()) sess.sendDTMF(k); else $("num").value += k; };
+  $("pad").appendChild(b);
+}
+$("num").addEventListener("keydown", e => { if (e.key === "Enter") $("callBtn").click(); });
+$("pw").addEventListener("keydown", e => { if (e.key === "Enter") $("connect").click(); });
+</script>
+</body></html>

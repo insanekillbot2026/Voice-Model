@@ -14,17 +14,37 @@ import pandas as pd
 
 # ---- what the customer's words mean ----
 WHAT_WAS_THAT = "Sorry, what was that?"     # asked when the caller cut in with something the script can't use
-YES = r"\b(yes|yeah|yep|yup|ya|correct|(?<!be )right(?! (back|now|away|there|here|after|later))|sure|i am|i do|i have|i still|uh-huh|mm-hmm|of course|definitely|absolutely|still do|that's right)\b"
+YES = r"\b(yes|yeah|yep|yup|ya|correct|(?<!be )right(?! (back|now|away|there|here|after|later))|sure|i am(?! not)|(?<!can )(?<!what )i do(?! for| not)|i have(?! (what|no\b|nothing|to\b|a question))|i still|uh-huh|mm-hmm|of course|definitely|absolutely|still do|that's right|i own|i guess so|several|a couple)\b"
 NO = r"\b(no|nope|nah|not anymore|i don't|i do not|i'm not|sold it|traded|don't have|do not have)\b"
 DNC = (r"(not interested|no interest|don't call|do not call|stop calling|remove (me|my number)|take me off|"
-       r"put me on.*do not call|unsubscribe|leave me alone|scam|lose my number)")
+       r"put me on.*do not call|unsubscribe|leave me alone|scam|lose my number|"
+       # complaints: "why do you people keep calling", "quit calling me", "don't want to talk"
+       r"keep (on )?calling|quit calling|stop (calling|bothering)|calling (me )?(every|all) ?day|"
+       r"(don't|do not) (want|wanna) (to )?(talk|hear|it|this|any)|not buying|"
+       r"f\W*\w*k (off|you)|go to hell|piss off|\bcall list\b)")
+# voicemail / answering machine greetings and menus: the call is over, say nothing
+VOICEMAIL = (r"(press (the )?(pound|star|hash|\d|one|two)|leave (a|your) message|record your message|"
+             r"re-?record|after the (tone|beep)|mailbox|voice ?mail|not available to take|"
+             r"message has been sent|at the tone|please record)")
+# "hello?" / "can you hear me?": the caller can't hear the bot or just picked up
+HELLO = r"^((hello|hi|hey|hola|halo)\W*)+$|can you hear me|are you (still )?there|anybody there|is anyone there|who'?s there"
+# the caller can't hear the bot: apologise and ask again (never "I can hear you")
+CANT_HEAR = r"can\'?t (hear|understand)|breaking up|bad (line|connection)|you\'?re cutting out"
+# a polite word with no answer in it ("thank you", "good", "okay")
+ACK = r"^((thank you|thanks|good|okay|ok|alright|all right|fine|great|cool|mhm|uh huh|sure thing)\W*)+$"
 WHO = (r"(who is this|who are you|who's calling|who is calling|what company|which company|"
        r"who did you say|what('?s| is| was) your name|who('?s| is) this again|"
        r"where are you calling from|how did you get my number|what is this about|"
-       r"what are you selling|what('?s| is) this( call)?( for| regarding)?\b|what do you want|why are you calling)")
+       r"what are you selling|what('?s| is) this( call)?( for| regarding)?\b|what do you want|why are you calling|"
+       r"what are you talking about|what do you mean|what (did )?you call(ing)? (me )?(about|for)|why (did|do) you call|"
+       r"what can i do for you|how can i help you|what do you say|(name of|what('?s| is)) (your|the) company|company name|"
+       r"who do you (work|represent)|where are you (from|located))")
 AI = r"(are you a (robot|bot|machine|computer)|is this a (robot|recording|bot)|are you (human|real|a real person))"
-HUMAN = r"\b(speak|talk|connect|transfer)\b.*\b(person|someone|human|representative|agent|manager|supervisor)\b"
-LATER = r"(busy|call (me )?(back|later)|bad time|not a good time|i'm at work|in a meeting|can't talk)"
+HUMAN = (r"\b(speak|talk|connect|transfer)\b.*\b(person|someone|human|representative|agent|manager|supervisor)\b|"
+         r"(somebody|someone) (to|i can) talk to")
+# "pardon?" / "say that again": repeat the question, without "sorry, I didn't catch that"
+SAY_AGAIN = r"^(pardon|pardon me|come again|what did you say|say (that|it) again|repeat (that|it|yourself)|excuse me|sorry|what)\W*$"
+LATER = r"(busy|call (me )?(back|later)|bad time|not a good time|i'm at work|in a meeting|can't talk|i'?m sick|(in|at) (the )?hospital|i'?m driving|at the doctor)"
 PRICE = r"(how much (is|does|would|will)|what does it cost|what's the price|what is the price|how expensive)"
 DONT_KNOW = r"(don't know|do not know|not sure|no idea|no clue|can't remember|offhand|off hand)"
 LESS = r"\b(less|under|below|fewer|lower)\b"
@@ -100,6 +120,10 @@ class CallScript:
     def side(self, key):
         return (key, self.fill(self.script["side"][key]))
 
+    def side_or(self, key, default):
+        """A side line, or `default` when this script doesn't have one."""
+        return (key, self.fill(self.script.get("side", {}).get(key) or default))
+
     def interruptible(self, stage):
         """May the caller talk over the agent's line at this step? (flows can switch it off per node)"""
         return True
@@ -171,6 +195,10 @@ class CallScript:
         def say(*segs):
             return Reply(list(segs), stage=self.stage)
 
+        # 0. a voicemail greeting or menu: hang up without leaving anything on the recording
+        if has(VOICEMAIL, t):
+            return self.finish([], "answering machine", mood)
+
         # 1. silence / nothing understood
         if len(re.sub(r"[^a-z0-9]", "", t)) < 2:
             self.tries += 1
@@ -210,6 +238,25 @@ class CallScript:
             return say(self.side("identify"), self.resume_question())
         if has(AI, t):
             return say(self.side("ai"), self.resume_question())
+
+        # 5. "hello?" / "can you hear me?": reassure them and ask again, plainly (not "didn't catch that")
+        if has(CANT_HEAR, t):
+            self.hellos = getattr(self, "hellos", 0) + 1
+            if self.hellos >= 4:
+                return self.finish([self.side_or("bad_line", "I'm having trouble with the line. "
+                                                 "We'll try again another time. Goodbye!")], "no response", mood)
+            return say(self.side_or("cant_hear", "Sorry about that, the line isn't great."), self.reask(confused=True))
+        if has(HELLO, t):
+            self.hellos = getattr(self, "hellos", 0) + 1
+            if self.hellos >= 4:                       # they never hear us: the line is bad
+                return self.finish([self.side_or("bad_line", "I'm having trouble with the line. "
+                                                 "We'll try again another time. Goodbye!")], "no response", mood)
+            return say(self.side_or("hello_back", "Yes, I'm here."), self.reask(confused=True))
+        if has(SAY_AGAIN, t):
+            return say(self.side_or("say_again", "Sure."), self.reask(confused=True))
+        # 6. "thank you" / "good": carry on with the question instead of "didn't catch that"
+        if has(ACK, t) and not has(YES, t):
+            return say(self.side_or("okay", "Okay."), self.reask(confused=True))
         if has(PRICE, t) and self.stage != "current_price":
             return say(self.side("price"), self.resume_question())
         return None

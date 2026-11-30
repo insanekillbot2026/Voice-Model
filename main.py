@@ -43,8 +43,9 @@ def build_assessor(cfg):
     from agent.memory import keep_resident, physical_cores
     asr = Transcriber(cfg["asr"]["model"], device=device, language=cfg["asr"]["language"],
                       compute_type=cfg["asr"]["compute_type"],
-                      cpu_threads=cfg["asr"]["cpu_threads"] or physical_cores())
-    print(f"   using {asr.backend}")
+                      cpu_threads=cfg["asr"]["cpu_threads"] or physical_cores(),
+                      workers=cfg["asr"].get("workers", 1))
+    print(f"   using {asr.backend}, {asr.workers} caller(s) transcribed at once")
     assessor = Assessor(emotion, asr, None, mood="off")
     # warm-up so the first real turn isn't slow
     import numpy as np
